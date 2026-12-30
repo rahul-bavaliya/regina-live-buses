@@ -40,6 +40,7 @@ export function unzip(b) {
 }
 
 export function build(dir, city, today) {
+  const say = s => calm(s).replace(/\p{L}+/gu, w => city.words?.[w] || w);   // the city's own short forms, spelled out
   const cal = table(dir, 'calendar.txt', false), extra = table(dir, 'calendar_dates.txt', false), week = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const trips = table(dir, 'trips.txt'), used = new Set(trips.map(t => t.service_id));
   const last = [...cal.map(c => c.end_date), ...extra.filter(e => e.exception_type === '1').map(e => e.date)].sort().at(-1); if (!last) throw new Error('The timetable has no dates');
@@ -74,9 +75,9 @@ export function build(dir, city, today) {
     const info = byId.get(r), heads = [], out = {};
     for (const k of Object.keys(dirs[r]).sort()) {
       const D = dirs[r][k], main = [...D.patterns.values()].sort((a, b) => b.stops.length - a.stops.length || b.n - a.n)[0], sh = shapes.get(top(main.shapes));
-      out[k] = { path: Core.encode(simplify(sh ? sh.sort((a, b) => a[0] - b[0]).map(p => [p[1], p[2]]) : main.stops.map(ll), .00004)), stops: main.stops }; if (D.heads.size) heads[k] = calm(top(D.heads));
+      out[k] = { path: Core.encode(simplify(sh ? sh.sort((a, b) => a[0] - b[0]).map(p => [p[1], p[2]]) : main.stops.map(ll), .00004)), stops: main.stops }; if (D.heads.size) heads[k] = say(top(D.heads));
     }
-    routes[r] = { name: calm(info.route_long_name || info.route_desc || 'Route ' + r).replace(new RegExp(`^${r.replace(/\W/g, '\\$&')} - `), ''), colour: city.colours?.[r] || (/^[0-9a-f]{6}$/i.test(info.route_color) ? '#' + info.route_color : '#888888'), dirs: out };
+    routes[r] = { name: say(info.route_long_name || info.route_desc || 'Route ' + r).replace(new RegExp(`^${r.replace(/\W/g, '\\$&')} - `), ''), colour: city.colours?.[r] || (/^[0-9a-f]{6}$/i.test(info.route_color) ? '#' + info.route_color : '#888888'), dirs: out };
     if (heads.length) routes[r].heads = Array.from(heads, h => h || '');
   }
   const stops = Object.fromEntries(Object.keys(serve).sort().map(id => [id, [place.get(id).stop_name.trim(), +(+place.get(id).stop_lat).toFixed(5), +(+place.get(id).stop_lon).toFixed(5), [...serve[id]].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))]]));

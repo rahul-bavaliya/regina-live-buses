@@ -126,6 +126,11 @@
   "replay": {
    "at": "2026-12-29T20:13:20Z",
    "label": "Tuesday, December 29"
+  },
+  "words": {
+   "Rcmp": "RCMP",
+   "Exp": "Express",
+   "Dwtn": "Downtown"
   }
  }
 ]
