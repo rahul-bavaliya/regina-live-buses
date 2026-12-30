@@ -14,7 +14,7 @@ Plain HTML and JavaScript with four small Vercel functions. No keys needed, no b
 | `core.js` | Times, distances and predictions, shared with the tests |
 | `api/_feeds.js` | One adapter per kind of live feed |
 | `api/buses.js`, `api/arrivals.js` | Live positions and arrivals, briefly cached for all riders |
-| `bus3d.js` | The 3D bus, its interior and the stop signs |
+| `bus3d.js` | The lifelike 3D bus, its interior, stop signs, daylight and shadows, drawn with three.js (MIT) |
 | `api/traffic.js` | Live traffic colours, off until a key is set |
 | `api/health.js` | For an uptime monitor: 200 when healthy, 503 when the feed is down or the timetable has three days or less left |
 | `cities/index.json` | Every city and its settings |

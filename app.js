@@ -51,16 +51,16 @@ const w = (...s) => ['interpolate', ['exponential', 1.6], ['zoom'], ...s];
 let map, model;
 try {
   map = new maplibregl.Map({
-    container: 'map', ...HOME, minZoom: 9.5, maxZoom: 18, maxPitch: 78, attributionControl: false, maxBounds: city.bounds,
+    container: 'map', canvasContextAttributes: { antialias: true }, ...HOME, minZoom: 9.5, maxZoom: 18, maxPitch: 78, attributionControl: false, maxBounds: city.bounds,
     style: {
       version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
       layers: [
         { id: 'land', type: 'background', paint: { 'background-color': '#1b1733' } },
-        { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': '#39325f', 'line-width': w(10, .4, 13, 1, 16, 7, 18, 26, 20, 104, 22, 416) } },
-        { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2, 16, 12, 18, 48, 20, 192, 22, 768) } },
+        { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': '#39325f', 'line-width': w(10, .4, 13, 1, 16, 7, 18, 30, 20, 190, 22, 756) } },
+        { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2, 16, 12, 18, 48, 20, 252, 22, 1008) } },
         { id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 1, 13, 2, 16, 4), 'line-opacity': .38 } },
-        { id: 'route-on', type: 'line', source: 'routes', filter: ['==', ['get', 'r'], ''], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 3, 13, 5, 16, 11, 18, 14, 22, 130) } },
+        { id: 'route-on', type: 'line', source: 'routes', filter: ['==', ['get', 'r'], ''], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 3, 13, 5, 16, 11, 18, 14, 22, 50) } },
         { id: 'trails', type: 'line', source: 'trails', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-opacity': ['get', 'o'], 'line-width': w(10, 3, 13, 6, 16, 14) } },
         { id: 'stops', type: 'circle', source: 'stops', minzoom: 13.2, paint: { 'circle-radius': w(13, 2.5, 16, 7), 'circle-color': '#1b1733', 'circle-stroke-color': '#f4f1ff', 'circle-stroke-width': w(13, 1.2, 16, 3), 'circle-pitch-alignment': 'map' } },
         { id: 'towers', type: 'fill-extrusion', source: 'towers', maxzoom: 14.6, paint: {
@@ -76,7 +76,11 @@ if (map) {
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Streets © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Transit data: ' + esc(city.agency) }));
   if (phone()) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), document.querySelector('.maplibregl-ctrl-attrib')?.removeAttribute('open'); map.setPadding(pad()); map.setVerticalFieldOfView(48);
   await new Promise(r => map.loaded() ? r() : map.once('load', r));
-  model = Bus3D(); map.addLayer(model);
+  // The buses arrive a moment after the map, so a slow phone still gets a working map first.
+  model = { id: 'bodies', type: 'custom', renderingMode: '3d', buses: [], stops: [], cabin: null, focus: null, rich: false, when: now,
+    onAdd(m, gl) { import('./bus3d.js').then(x => { this.scene = x.create(m, gl); m.triggerRepaint(); }).catch(e => console.warn('3D buses are unavailable', e)); },
+    render(gl, args) { this.scene?.render(this, args); } };
+  map.addLayer(model);
   map.setSky({ 'sky-color': '#4b3f86', 'horizon-color': '#ff9a78', 'fog-color': '#6a4a80', 'sky-horizon-blend': .7, 'horizon-fog-blend': .6, 'fog-ground-blend': .75, 'atmosphere-blend': 0 });
   map.setLight({ anchor: 'map', color: '#ffd9cc', intensity: .45, position: [1.4, 250, 50] });
   for (const [t, y, x] of city.places || []) {
@@ -128,9 +132,9 @@ async function richBase() {
   add({ id: 'green', type: 'fill', 'source-layer': 'landcover', filter: cls('grass', 'wood'), paint: { 'fill-color': '#23274a' } }, 'streets');
   add({ id: 'park', type: 'fill', 'source-layer': 'park', paint: { 'fill-color': '#25304f' } }, 'streets');
   add({ id: 'water', type: 'fill', 'source-layer': 'water', paint: { 'fill-color': '#3d5a9c' } }, 'streets');
-  add({ id: 'r1', type: 'line', 'source-layer': 'transportation', filter: cls('minor', 'service'), paint: { 'line-color': '#39325f', 'line-width': w(11, .3, 13, 1, 16, 8, 18, 30, 20, 120, 22, 480) } }, 'routes');
+  add({ id: 'r1', type: 'line', 'source-layer': 'transportation', filter: cls('minor', 'service'), paint: { 'line-color': '#39325f', 'line-width': w(11, .3, 13, 1, 16, 8, 18, 30, 20, 190, 22, 756) } }, 'routes');
   add({ id: 'rail', type: 'line', 'source-layer': 'transportation', filter: cls('rail'), paint: { 'line-color': '#463d70', 'line-width': 1, 'line-dasharray': [4, 3] } }, 'routes');
-  add({ id: 'r2', type: 'line', 'source-layer': 'transportation', filter: cls('tertiary', 'secondary', 'primary', 'trunk', 'motorway'), layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2.4, 16, 14, 18, 56, 20, 224, 22, 896) } }, 'routes');
+  add({ id: 'r2', type: 'line', 'source-layer': 'transportation', filter: cls('tertiary', 'secondary', 'primary', 'trunk', 'motorway'), layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2.4, 16, 14, 18, 56, 20, 252, 22, 1008) } }, 'routes');
   add({ id: 'names', type: 'symbol', 'source-layer': 'transportation_name', minzoom: 13, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#d9d2f5', 'text-halo-color': '#1b1733', 'text-halo-width': 1.5 } });
   add({ id: 'buildings', type: 'fill-extrusion', 'source-layer': 'building', minzoom: 13, filter: ['!=', ['get', 'hide_3d'], true], paint: { 'fill-extrusion-color': '#564c86', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': .82 } }, 'bodies');
   base = true; showBase();
@@ -223,12 +227,12 @@ function frame(t) {
 }
 // Hand the 3D layer the buses near the view. Seen from above they are enlarged; on a ride they are life size.
 function models() {
-  const c = map.getCenter(), at = ride ? [buses.get(sel.bus)?.x ?? c.lng, buses.get(sel.bus)?.y ?? c.lat] : [c.lng, c.lat], k = ride ? 1 : Math.max(1, 4 * mpp()), out = []; model.cabin = null; model.stops = [];
+  model.rich = !!ride || map.getZoom() > 17; const c = map.getCenter(), at = ride ? [buses.get(sel.bus)?.x ?? c.lng, buses.get(sel.bus)?.y ?? c.lat] : [c.lng, c.lat], k = ride ? 1 : Math.max(1, 4 * mpp()), out = []; model.cabin = null; model.stops = [];
   for (const b of buses.values()) {
-    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, k, r: r === OFF ? '' : b.r, c: r.c };
+    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, k, id: b.b, r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
     if (ride === 'inside' && b.b === sel?.bus) model.cabin = thing; else out.push(thing);
   }
-  model.buses = out; const b = ride && buses.get(sel?.bus);
+  model.focus = at; model.buses = out; const b = ride && buses.get(sel?.bus); if (model.cabin) { const n = ahead(b)[0]; model.cabin.next = n ? S[n.stop][0].replace(/\s*\([NSEW]B\)$/, '').replace(' @ ', ' / ') : b.line; }
   if (b?.track) { const d = R[b.r].dirs[b.track.k], m = b.at ?? b.track.m; d.stops.forEach((id, i) => { if (d.at[i] > m - 60 && d.at[i] < m + 700) { const h = along(d, d.at[i]).h; model.stops.push({ lng: S[id][2], lat: S[id][1], h, c: '#ffffff' }); } }); }
 }
 const mpp = () => 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** map.getZoom();
@@ -239,8 +243,25 @@ const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'tou
 function aim(b) {
   const move = (p, deg, m) => { const a = deg * Math.PI / 180; return [p[0] + Math.sin(a) * m / KX, p[1] + Math.cos(a) * m / KY]; }, at = [b.x, b.y]; let eye, way, up, far;
   if (ride === 'inside') { way = b.h + look; eye = move(move(at, b.h, 1.35), b.h + 90, .12); up = 2.05; far = 30; }
-  else { const front = ride === 'front', away = front ? 15 : 24, mid = front ? 1.5 : 2.4; way = b.h + look + (front ? 197 : 0); up = front ? 2.9 : 9; eye = move(at, way + 180, away); far = away * up / (up - mid); }
+  else { const front = ride === 'front', away = front ? (phone() ? 21 : 15) : 24, mid = front ? 1.5 : 2.4; way = b.h + look + (front ? 197 : 0); up = front ? 2.9 : 9; eye = move(at, way + 180, away); far = away * up / (up - mid); }
   map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(...eye), up, new maplibregl.LngLat(...move(eye, way, far)), 0));
+}
+// On a ride the map swaps its night colours for real ones: asphalt, dry grass and the sky as it is at this hour.
+const DUSK = { 'sky-color': '#4b3f86', 'horizon-color': '#ff9a78', 'fog-color': '#6a4a80', 'sky-horizon-blend': .7, 'horizon-fog-blend': .6, 'fog-ground-blend': .75, 'atmosphere-blend': 0 }, kept = new Map();
+const REAL = [['land', 'background-color', '#98947f', '#14161a'], ['streets', 'line-color', '#55585b', '#2a2c31'], ['mains', 'line-color', '#4c4f52', '#26282d'], ['r1', 'line-color', '#55585b', '#2a2c31'], ['r2', 'line-color', '#4c4f52', '#26282d'], ['rail', 'line-color', '#5f5a54', '#24262a'], ['green', 'fill-color', '#8a8d6c', '#14191a'], ['park', 'fill-color', '#83896a', '#141b1a'], ['water', 'fill-color', '#7d97a8', '#182230'], ['buildings', 'fill-extrusion-color', '#b9ada0', '#34343c'], ['route-on', 'line-opacity', .65, .65]];
+let dressed = '';
+function world() {
+  if (!map) return; const lit = model.scene?.lit, want = ride && lit ? `${satellite}${base}${sel?.bus}${buses.get(sel?.bus)?.r}${Math.round(lit.deg)}` : ''; if (want === dressed) return; dressed = want;
+  const set = (l, p, v) => map.getLayer(l) && map.setPaintProperty(l, p, v);
+  if (!want) { for (const [k, v] of kept) set(...k.split('|'), v ?? undefined); kept.clear(); map.setSky(DUSK); showBase(); for (const id of ['lane', 'asphalt']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none'); return; }
+  const blend = (d, n) => typeof d === 'number' ? d : '#' + [1, 3, 5].map(i => Math.round(parseInt(n.slice(i, i + 2), 16) + (parseInt(d.slice(i, i + 2), 16) - parseInt(n.slice(i, i + 2), 16)) * lit.day).toString(16).padStart(2, '0')).join(''), css = c => `rgb(${c.map(v => Math.round(255 * Math.min(1, v) ** (1 / 2.2))).join(',')})`;
+  for (const [l, p, d, n] of REAL) if (map.getLayer(l)) { const k = l + '|' + p; if (!kept.has(k)) kept.set(k, map.getPaintProperty(l, p)); set(l, p, blend(d, n)); }
+  map.setSky({ 'sky-color': css(lit.zenith), 'horizon-color': css(lit.horizon), 'fog-color': css(lit.horizon.map(v => v * .85)), 'sky-horizon-blend': .9, 'horizon-fog-blend': .4, 'fog-ground-blend': .92, 'atmosphere-blend': 0 });
+  if (!map.getLayer('lane')) map.addLayer({ id: 'lane', type: 'line', source: 'mains', paint: { 'line-color': '#d9b850', 'line-opacity': .75, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, .05, 22, 12], 'line-dasharray': [22, 40] } }, 'routes');
+  // The bus's own road, in case the street map and the route line are a few metres apart.
+  if (!map.getLayer('asphalt')) map.addLayer({ id: 'asphalt', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': w(16, 8, 18, 48, 20, 252, 22, 1008) } }, 'lane');
+  map.setPaintProperty('asphalt', 'line-color', blend('#4c4f52', '#26282d')); map.setFilter('asphalt', map.getFilter('route-on'));
+  for (const id of ['lane', 'asphalt']) map.setLayoutProperty(id, 'visibility', satellite ? 'none' : 'visible');
 }
 function setRide(view) {
   const was = ride; ride = view || false; look = 0; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
@@ -251,13 +272,13 @@ function setRide(view) {
     else { const b = buses.get(sel?.bus); map.jumpTo({ zoom: 15.5, pitch: isFlat() ? 0 : 68, ...(b ? { center: [b.x, b.y] } : {}) }); map.setMaxPitch(78); map.setMaxZoom(18); model.cabin = null; model.stops = []; }
     map.setLayoutProperty('stops', 'visibility', ride ? 'none' : 'visible'); showTowers(); map.setPadding(pad());
   }
-  if (ride) hud();
+  world(); if (ride) hud();
 }
 function hud() {
   const b = buses.get(sel?.bus); if (!ride || !b) return; const n = ahead(b)[0], { min } = clock(), r = routeOf(b.r);
   $('hud-now').innerHTML = `${chip(b.r)}<span><strong>${esc(r === OFF ? 'Not in service' : b.line)}</strong><small>${n ? `Next: ${esc(S[n.stop][0])}${n.eta ? (n.eta - min < 1 ? ', now' : `, ${Math.floor(n.eta - min)} min`) : ''}` : `Bus ${b.b}`}</small></span><b>${b.speed < 3 ? 'Stopped' : Math.round(b.speed) + ' km/h'}</b>`;
 }
-setInterval(hud, 1000);
+setInterval(() => { hud(); world(); }, 1000);
 if (map) {                                           // drag to look around during a ride, double-tap to look ahead again
   const el = map.getCanvasContainer(); let x = null;
   el.addEventListener('pointerdown', e => { if (ride) { x = e.clientX; el.setPointerCapture?.(e.pointerId); } });
@@ -450,7 +471,7 @@ function open(next, fly = true) {
     map.getSource('pick').setData(fc(sel?.stop ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [S[sel.stop][2], S[sel.stop][1]] } }] : []));
     // Routes sharing a street are drawn side by side while a stop is selected.
     const near = sel?.stop ? rs : []; map.setPaintProperty('route-on', 'line-offset', near.length > 1 ? ['interpolate', ['linear'], ['zoom'], 10, 0, 12, ['*', .5, side(near)], 14, side(near), 17, ['*', 2.5, side(near)]] : 0);
-    map.setPaintProperty('route-on', 'line-width', near.length > 1 ? w(10, 1.5, 13, 3, 16, near.length > 5 ? 4 : 7) : w(10, 3, 13, 5, 16, 11, 18, 14, 22, 130));
+    map.setPaintProperty('route-on', 'line-width', near.length > 1 ? w(10, 1.5, 13, 3, 16, near.length > 5 ? 4 : 7) : w(10, 3, 13, 5, 16, 11, 18, 14, 22, 50));
     if (fly) {
       const go = { duration: still ? 0 : 1100, padding: pad() }, flat = map.getPitch() < 5;
       if (sel?.stop) {                               // the stop, plus the nearest bus coming on each route
@@ -482,7 +503,7 @@ function layerButtons() {
 }
 const setSat = (on = !satellite) => {
   if (PREVIEW) { $('replay').innerHTML = `Satellite can’t load in this preview. <a href="${SITE}" target="_blank" rel="noopener">Open the live site</a> to use it.`; $('replay').hidden = false; return; }
-  satellite = on; showBase(); layerButtons(); try { localStorage.setItem('satellite', on ? '1' : ''); } catch {} if (tab === 'menu' && !sel) render(true);
+  satellite = on; showBase(); world(); layerButtons(); try { localStorage.setItem('satellite', on ? '1' : ''); } catch {} if (tab === 'menu' && !sel) render(true);
 };
 const setTraffic = () => { traffic = !traffic; showTraffic(); layerButtons(); if (tab === 'menu' && !sel) render(true); };
 document.addEventListener('click', e => { const l = e.target.closest('[data-layer]')?.dataset.layer; if (l) l === 'sat' ? setSat() : setTraffic(); });
