@@ -131,6 +131,16 @@
    "Rcmp": "RCMP",
    "Exp": "Express",
    "Dwtn": "Downtown"
+  },
+  "corrections": {
+   "2026-12-31": {
+    "like": "2027-01-04",
+    "note": "New Year’s Eve: rides are free from 7 pm and buses run until 2:15 am. The extra late trips are not in this timetable, so rely on live times tonight."
+   },
+   "2027-01-01": {
+    "none": true,
+    "note": "There is no Regina Transit bus service on New Year’s Day."
+   }
   }
  }
 ]

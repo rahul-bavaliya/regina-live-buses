@@ -29,6 +29,8 @@ Live traffic needs a TomTom key: create one at developer.tomtom.com, add it in V
 Every Vercel deployment fetches the newest timetable first (`buildCommand` in `vercel.json`) and keeps the stored one if that fails. A nightly GitHub job does the same between deployments:
 `.github/workflows/timetable.yml` downloads the city's official GTFS file every night, rebuilds the timetable, checks it, and commits only if something changed. Vercel then redeploys. A broken or much smaller file is refused and the run fails, so GitHub emails you. GitHub pauses scheduled jobs after 60 days without activity in the repo; press **Enable** in the Actions tab if that happens.
 
+Around holidays, compare the city's announcement with the file. If they differ, add the date under `corrections` in `cities/index.json`.
+
 ## Adding a city
 1. Add an entry to `cities/index.json`: name, time zone, GTFS address, map centre and bounds, and the live feed.
 2. If its live feed is a new kind, add an adapter in `api/_feeds.js` that returns the same shapes. Today there is one: `transitlive`. Most larger Canadian cities publish GTFS-Realtime, which would be one adapter shared by all of them.

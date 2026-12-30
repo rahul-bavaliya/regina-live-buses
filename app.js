@@ -17,6 +17,8 @@ try {
   $('state').textContent = 'The map data did not load.'; $('body').innerHTML = '<p class="note">Check your connection, then try again.</p><div class="acts"><button class="act" id="again">Try again</button></div>'; $('again').onclick = () => location.reload(); return;
 }
 const KX = 111320 * Math.cos(city.home.center[1] * Math.PI / 180), KY = 111200;   // metres per degree here
+// Days the city has announced but its schedule file gets wrong. Listed in cities/index.json.
+for (const [d, x] of Object.entries(city.corrections || {})) if (d in net.days || d >= net.from) net.days[d] = x.none ? 'none' : net.days[x.like] ?? net.days[d];
 const R = net.routes, S = net.stops;
 for (const id in R) {
   const r = R[id]; r.id = id; r.c = city.mapColours?.[id] || Core.lift(r.colour); r.heads = r.heads || city.heads?.[id] || r.name.split(' - ');
@@ -291,7 +293,8 @@ async function arrivals(stop) {
 }
 // What a rider needs to know about today's timetable, if anything.
 function notice() {
-  const { state } = clock(), end = new Date(net.to + 'T12:00Z').toLocaleDateString('en-CA', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+  const { state, iso } = clock(), said = city.corrections?.[iso]?.note; if (said && mode !== 'replay') return `<p class="notice">${esc(said)}</p>`;
+  const end = new Date(net.to + 'T12:00Z').toLocaleDateString('en-CA', { month: 'long', day: 'numeric', timeZone: 'UTC' });
   const t = { none: `The city’s schedule file lists no trips for today, but buses may run on a holiday schedule. Live times still show; check with ${city.agency} for the rest.`, unknown: `${city.agency} runs a special schedule today that is not in this app. Only live times are shown.`, old: `The timetable here ended on ${end}. Times without a bus number may be wrong.` }[state];
   return t && mode !== 'replay' ? `<p class="notice">${esc(t)}</p>` : '';
 }
@@ -378,7 +381,7 @@ function groups(stop, list) {
 }
 function groupHTML({ id, next, out }, min) {
   const r = R[id], lines = [...new Set(next.map(a => a.line))];
-  return `<section class="grp" style="${css(r)}"><button class="row" data-route="${id}">${chip(id)}<span><strong>${esc(lines.join(' / ') || r.name)}</strong><small>${next.length > 1 ? 'Then ' + next.slice(1, 4).map(a => hhmm(a.t).replace(/ .m/, '')).join(', ') : ['unknown', 'none'].includes(clock().state) ? 'Later times not available' : next.length ? 'Last one today' : 'No more here today'}</small></span><span class="eta">${next[0] ? wait(next[0].t, min) + `<small>${hhmm(next[0].t)}</small>` : ''}</span></button>` +
+  return `<section class="grp" style="${css(r)}"><button class="row" data-route="${id}">${chip(id)}<span><strong>${esc(lines.join(' / ') || r.name)}</strong><small>${next.length > 1 ? 'Then ' + next.slice(1, 4).map(a => hhmm(a.t).replace(/ .m/, '')).join(', ') : (clock().state === 'unknown' || (clock().state === 'none' && !city.corrections?.[clock().iso]?.none)) ? 'Later times not available' : next.length ? 'Last one today' : 'No more here today'}</small></span><span class="eta">${next[0] ? wait(next[0].t, min) + `<small>${hhmm(next[0].t)}</small>` : ''}</span></button>` +
     (out.length ? out.map(({ b, away, gone, eta }) => { const [t, c] = status(b); return `<button class="mini" data-bus="${b.b}"><span><b>Bus ${b.b}</b> ${away == null ? (gone ? 'has passed, going to ' : 'going to ') + esc(b.line) : away === 0 ? 'arrives here next' : `${away + 1} stops away`}</span><small class="${c}">${eta && away != null ? hhmm(eta) : t}</small></button>`; }).join('') : '<p class="mini">No bus out on this route right now</p>') + '</section>';
 }
 let token = 0;
