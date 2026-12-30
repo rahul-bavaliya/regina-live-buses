@@ -250,7 +250,7 @@ const fade = (w, h, draw) => { const c = document.createElement('canvas'); c.wid
 /* ---------- the scene ---------- */
 const MAX = 90;
 export function build(renderer) {
-  renderer.autoClear = false; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.autoClear = false; renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);   /* Windows graphics drivers fill the console with harmless notes otherwise */ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), tex = panels(), std = o => new THREE.MeshStandardMaterial(o), room = roomMap(renderer).texture;
   const hull = shell(), T = trim(), WH = wheel(), C = cabin(), P = stopPost();
   const weave = fade(128, 128, g => { g.fillStyle = '#23406e'; g.fillRect(0, 0, 128, 128); for (let i = 0; i < 900; i++) { g.fillStyle = ['#2d5088', '#1a3158', '#3a6aa8', '#c98a3a'][i % 13 ? i % 3 : 3]; g.fillRect(Math.random() * 128, Math.random() * 128, 3, 2); } }); weave.wrapS = weave.wrapT = THREE.RepeatWrapping;

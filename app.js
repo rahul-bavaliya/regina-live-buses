@@ -43,7 +43,10 @@ const PREVIEW = /claude/.test(location.hostname) || new URLSearchParams(location
 let sel = null;
 const HOME = { center: city.home.center, zoom: city.home.zoom, pitch: 69, bearing: -14 };
 let ride = false;
-const pad = () => phone() ? { top: ride ? 0 : 60, bottom: ride ? 250 : Math.round(innerHeight * (sel ? .54 : .42)), left: 0, right: 0 } : { left: 390, right: 0, top: 0, bottom: 0 };
+let pair = null, held = false, pin = null, framed = 0;
+function slimmed() { return document.body.classList.contains('slim'); }        // phones: the small card instead of the full panel
+function slim(on) { document.body.classList.toggle('slim', on); }
+const pad = () => phone() ? { top: ride ? 0 : 60, bottom: ride ? 150 : Math.round(innerHeight * (slimmed() ? .28 : sel ? .54 : .38)), left: 0, right: 0 } : { left: 390, right: 0, top: 0, bottom: 0 };
 const fc = f => ({ type: 'FeatureCollection', features: f });
 const lines = arr => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: arr.map(decode) } });
 const src = data => ({ type: 'geojson', data });
@@ -54,7 +57,7 @@ try {
     container: 'map', canvasContextAttributes: { antialias: true }, ...HOME, minZoom: 9.5, maxZoom: 18, maxPitch: 78, attributionControl: false, maxBounds: city.bounds,
     style: {
       version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
+      sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), leg: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
       layers: [
         { id: 'land', type: 'background', paint: { 'background-color': '#1b1733' } },
         { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': '#39325f', 'line-width': w(10, .4, 13, 1, 16, 7, 18, 30, 20, 190, 22, 756) } },
@@ -62,6 +65,8 @@ try {
         { id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 1, 13, 2, 16, 4), 'line-opacity': .38 } },
         { id: 'route-on', type: 'line', source: 'routes', filter: ['==', ['get', 'r'], ''], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 3, 13, 5, 16, 11, 18, 14, 22, 50) } },
         { id: 'trails', type: 'line', source: 'trails', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-opacity': ['get', 'o'], 'line-width': w(10, 3, 13, 6, 16, 14) } },
+        { id: 'leg-edge', type: 'line', source: 'leg', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#f4f1ff', 'line-width': w(10, 8, 13, 11, 16, 17) } },
+        { id: 'leg', type: 'line', source: 'leg', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 4, 13, 6, 16, 10) } },
         { id: 'stops', type: 'circle', source: 'stops', minzoom: 13.2, paint: { 'circle-radius': w(13, 2.5, 16, 7), 'circle-color': '#1b1733', 'circle-stroke-color': '#f4f1ff', 'circle-stroke-width': w(13, 1.2, 16, 3), 'circle-pitch-alignment': 'map' } },
         { id: 'towers', type: 'fill-extrusion', source: 'towers', maxzoom: 14.6, paint: {
           'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'n'], 0, '#6257a8', 40, '#8c7ee0', 110, '#dca0ea', 220, '#ff8d6e', 420, '#ffd2b0'],
@@ -78,7 +83,7 @@ if (map) {
   await new Promise(r => map.loaded() ? r() : map.once('load', r));
   // The buses arrive a moment after the map, so a slow phone still gets a working map first.
   model = { id: 'bodies', type: 'custom', renderingMode: '3d', buses: [], stops: [], cabin: null, focus: null, rich: false, when: now,
-    onAdd(m, gl) { import('./bus3d.js').then(x => { this.scene = x.create(m, gl); m.triggerRepaint(); }).catch(e => console.warn('3D buses are unavailable', e)); },
+    onAdd(m, gl) { !this.scene && import('./bus3d.js').then(x => { this.scene = x.create(m, gl); m.triggerRepaint(); }).catch(e => console.warn('3D buses are unavailable', e)); },
     render(gl, args) { this.scene?.render(this, args); } };
   map.addLayer(model);
   map.setSky({ 'sky-color': '#4b3f86', 'horizon-color': '#ff9a78', 'fog-color': '#6a4a80', 'sky-horizon-blend': .7, 'horizon-fog-blend': .6, 'fog-ground-blend': .75, 'atmosphere-blend': 0 });
@@ -207,8 +212,13 @@ function drive(b, dt) {
 }
 function steer(b, d, m, dt) { const a = glide(d, m); [b.x, b.y] = a.p; b.h += turn(b.h, a.h) * (1 - Math.exp(-dt * 9)); b.wheel = a.steer; }
 let last = performance.now(), drawn = 0, wasNear = null;
+let broken = 0;
 function frame(t) {
-  requestAnimationFrame(frame); const dt = Math.min(1, (t - last) / 1000); last = t;
+  requestAnimationFrame(frame);
+  try { step(t); } catch (e) { if (!broken++) console.error('A map frame failed', e); }                       // never the same error sixty times a second
+}
+function step(t) {
+  const dt = Math.min(1, (t - last) / 1000); last = t;
   const slow = t - drawn > (still ? 1000 : 90), brg = map ? map.getBearing() : 0;
   for (const b of buses.values()) {
     if (mode === 'replay') drive(b, dt);
@@ -223,7 +233,7 @@ function frame(t) {
   }
   if (map && slow) { drawn = t; draw(); }
   if (map && wasNear) models();
-  if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b, dt); else map.jumpTo({ center: [b.x, b.y] }); }
+  if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !phone() || !target()) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b, dt); else map.jumpTo({ center: [b.x, b.y] }); }
   else if (map && wasNear && slow) map.triggerRepaint();
 }
 // Hand the 3D layer the buses near the view. Seen from above they are enlarged; on a ride they are life size.
@@ -266,21 +276,57 @@ function world() {
   for (const id of ['lane', 'asphalt']) map.setLayoutProperty(id, 'visibility', satellite ? 'none' : 'visible');
 }
 function setRide(view) {
+  if (view) pin?.remove(), pin = null;
   const was = ride; ride = view || false; look = 0; if (!was) cam = null; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
   document.querySelectorAll('#hud [data-ride]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ride === ride));
   if (map && !was !== !ride) {
     HANDLERS.forEach(h => map[h][ride ? 'disable' : 'enable']()); map.stop();
-    if (ride) { map.setMaxZoom(23); map.setMaxPitch(89); if (phone()) sheet(Math.min(40, 262 / innerHeight * 100)); }
+    if (ride) { map.setMaxZoom(23); map.setMaxPitch(89); }
     else { const b = buses.get(sel?.bus); map.jumpTo({ zoom: 15.5, pitch: isFlat() ? 0 : 68, ...(b ? { center: [b.x, b.y] } : {}) }); map.setMaxPitch(78); map.setMaxZoom(18); model.cabin = null; model.stops = []; }
     map.setLayoutProperty('stops', 'visibility', ride ? 'none' : 'visible'); showTowers(); map.setPadding(pad());
   }
-  world(); if (ride) hud();
+  world(); if (ride) hud(); else if (was && phone() && sel?.bus) { slim(true); held = false; track(true); }
 }
 function hud() {
-  const b = buses.get(sel?.bus); if (!ride || !b) return; const n = ahead(b)[0], { min } = clock(), r = routeOf(b.r);
-  $('hud-now').innerHTML = `${chip(b.r)}<span><strong>${esc(r === OFF ? 'Not in service' : b.line)}</strong><small>${n ? `Next: ${esc(S[n.stop][0])}${n.eta ? (n.eta - min < 1 ? ', now' : `, ${Math.floor(n.eta - min)} min`) : ''}` : `Bus ${b.b}`}</small></span><b>${b.speed < 3 ? 'Stopped' : Math.round(b.speed) + ' km/h'}</b>`;
+  const b = buses.get(sel?.bus); if (!ride || !b) return; const T = target(), { min } = clock(), r = routeOf(b.r);
+  $('hud-now').innerHTML = `${chip(b.r)}<span><strong>${esc(r === OFF ? 'Not in service' : b.line)}</strong><small>${T ? `${T.t - min < 1 ? 'Now at' : Math.floor(T.t - min) + ' min to'} ${esc(S[T.stop][0].replace(/\s*\([NSEW]B\)$/, ''))}` : `Bus ${b.b}`}</small></span><b>${b.speed < 3 ? 'Stopped' : Math.round(b.speed) + ' km/h'}</b>`;
 }
-setInterval(() => { hud(); world(); }, 1000);
+
+/* ---------- the bus you are waiting for: its way to your stop, on the map and in a slim card ---------- */
+function target() {                                  // the bus and stop to follow: the chosen pair, else the soonest one
+  if (sel?.stop) return leg(buses.get(pair?.stop === sel.stop ? pair.bus : 0), sel.stop) || leg(buses.get(coming(sel.stop)[0]?.bus), sel.stop);
+  const b = buses.get(sel?.bus); return b ? leg(b, pair?.bus === b.b ? pair.stop : 0) || leg(b, ahead(b, 1)[0]?.stop) : null;
+}
+const metres = m => m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`;
+function track(fly) {
+  const T = target(), { min } = clock(), place = id => esc(S[id][0].replace(/\s*\([NSEW]B\)$/, ''));
+  if (map) {
+    if (T && !ride) { if (!pin) { const e = document.createElement('div'); e.className = 'due'; pin = new maplibregl.Marker({ element: e, anchor: 'bottom', offset: [0, -14] }); } const e = pin.getElement(), h = `<span>${T.t - min < 1 ? '<b>Now</b>' : wait(T.t, min)}</span>`; if (e.innerHTML !== h) e.innerHTML = h; pin.setLngLat([S[T.stop][2], S[T.stop][1]]).addTo(map); }
+    else { pin?.remove(); pin = null; }
+  }
+  if (sel?.stop || sel?.bus) {
+    const id = sel.stop, b = T?.b || buses.get(sel.bus), first = !T && id ? scheduled(id)[0] : null, r = b ? routeOf(b.r) : first ? R[first.r] : null, [st, c] = b ? status(b) : ['', ''], n = T ? Math.min(6, T.stops) : 0;
+    const others = id ? coming(id).filter(a => a.bus !== T?.b.b).slice(0, 5) : [];
+    const now = `<div class="c-top"><button data-card="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span><strong>${id ? place(id) : 'Bus ' + sel.bus}</strong><small>${id ? 'Stop ' + id : b && b.speed >= 3 ? b.speed + ' km/h' : 'Stopped right now'}</small></span>${id ? `<button class="keep" data-card="save" aria-pressed="${saved.includes(id)}">${saved.includes(id) ? 'Saved' : 'Save'}</button>` : ''}</div>` +
+      (r ? `<div class="c-now">${chip(r.id ?? b.r)}<span><strong>${esc(b ? (b.r === '0' ? 'Not in service' : b.line) : first.line)}</strong><small>${T ? (id ? (T.far < 40 ? 'At the stop' : `${metres(T.far)} away, ${T.stops ? `${T.stops} stop${T.stops > 1 ? 's' : ''} before yours` : 'yours is next'}`) : `${pair?.bus === b.b ? 'To' : 'Next'}: ${place(T.stop)}`) : first ? 'From the timetable' : 'No stops ahead'}</small></span><span class="eta">${T ? wait(T.t, min) + `<small>${hhmm(T.t)}</small>` : first ? wait(first.t, min) + `<small>${hhmm(first.t)}</small>` : ''}</span></div>` : '<p class="note">No more buses listed here today.</p>') +
+      (T ? `<div class="c-way" style="${css(r)}" role="img" aria-label="${T.stops} stops before this one"><i class="c-bus"></i>${'<i></i>'.repeat(n)}<i class="c-end"></i></div>` : '') +
+      `<div class="c-more">${T ? `<small class="${c}">${st}</small>` : ''}${others.map(a => `<button data-track="${a.bus}" aria-label="Follow route ${esc(a.r)} instead">${chip(a.r)}${a.t - min < 1 ? 'Now' : Math.floor(a.t - min) + ' min'}</button>`).join('')}${b && !id && map ? '<button data-card="ride">Ride along</button>' : ''}<button data-card="all">${id ? 'All times' : 'All stops'}</button></div>`;
+    if (now !== track.was) {                         // redraw only on a change, keeping the scroll and the focused button
+      const C = $('card'), x = C.querySelector('.c-more')?.scrollLeft || 0, f = C.contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0]; C.innerHTML = track.was = now; C.querySelector('.c-more').scrollLeft = x; if (f) C.querySelector(`[data-${f[0]}="${f[1]}"]`)?.focus();
+    }
+  }
+  if (fly && T && map && !ride) {
+    framed = performance.now(); const a = [T.b.x, T.b.y], z = [S[T.stop][2], S[T.stop][1]], box = new maplibregl.LngLatBounds(a, a).extend(z); for (const [i, p] of T.d.path.entries()) if (T.d.cum[i] > T.from && T.d.cum[i] < T.to) box.extend(p);
+    const flat = isFlat(), low = slimmed() ? $('dock').offsetHeight || 210 : innerHeight * .4, room = { top: 120, bottom: low + 40, left: 50, right: 50 }; map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    const cam = map.cameraForBounds(box, { padding: room, bearing: 0, maxZoom: 16 }); if (cam) map.easeTo({ center: cam.center, zoom: cam.zoom - (flat ? 0 : .15), bearing: 0, pitch: flat ? 0 : 30, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: still ? 0 : 1000 });
+  }
+}
+$('card').addEventListener('click', e => {
+  const t = e.target.closest('[data-card],[data-track]'); if (!t) return; const k = t.dataset.card;
+  if (t.dataset.track) { pair = { bus: +t.dataset.track, stop: sel.stop }; held = false; track(true); }
+  else if (k === 'back') back(); else if (k === 'save') { save(sel.stop); say(saved.includes(sel.stop) ? 'Stop saved' : 'Stop removed'); track(); } else if (k === 'ride') setRide('behind'); else { slim(false); sheet(72); }
+});
+setInterval(() => { hud(); world(); if (document.hidden || ride) return; track(phone() && slimmed() && !held && performance.now() - framed > 6000); }, 1000);
 if (map) {                                           // drag to look around during a ride, double-tap to look ahead again
   const el = map.getCanvasContainer(); let x = null;
   el.addEventListener('pointerdown', e => { if (ride) { x = e.clientX; el.setPointerCapture?.(e.pointerId); } });
@@ -294,14 +340,15 @@ function draw() {
     const c = routeOf(b.r).c;
     if (!b.dim) { const T = b.trail, n = Math.max(1, Math.ceil(T.length / 5)); for (let i = 0; i < T.length - 1; i += n) trails.push({ type: 'Feature', properties: { c, o: .08 + .7 * i / T.length }, geometry: { type: 'LineString', coordinates: [...T.slice(i, i + n + 1), ...(i + n >= T.length - 1 ? [[b.x, b.y]] : [])] } }); }
   }
+  const T = ride ? null : target(); map.getSource('leg').setData(fc(T && T.far > 5 ? [{ type: 'Feature', properties: { c: R[T.b.r].c }, geometry: { type: 'LineString', coordinates: [[T.b.x, T.b.y], ...T.d.path.filter((_, i) => T.d.cum[i] > T.from + 8 && T.d.cum[i] < T.to), along(T.d, T.to).p] } }] : []));
   map.getSource('trails').setData(fc(ride ? [] : trails)); if (!near) model.buses = [];
 }
 
 /* ---------- predictions ---------- */
 // The timetable plus the bus's own offset gives its time at each stop ahead.
-function ahead(b) {
+function ahead(b, count) {
   if (!b.track) return []; const { min, service } = clock();
-  return Core.ahead({ d: R[b.r].dirs[b.track.k], m: b.track.m, day: times[b.r]?.[b.track.k]?.[service] || {}, now: min, offset: b.offset, speed: b.speed });
+  return Core.ahead({ d: R[b.r].dirs[b.track.k], m: b.track.m, day: times[b.r]?.[b.track.k]?.[service] || {}, now: min, offset: b.offset, speed: b.speed, count });
 }
 function scheduled(stop) {
   const { min, service } = clock(), out = [];
@@ -310,11 +357,21 @@ function scheduled(stop) {
 }
 const heard = {};                                     // recent answers, so moving around the app does not repeat requests
 async function arrivals(stop) {
-  if (mode !== 'live') return scheduled(stop); const h = heard[stop];
+  const own = () => Core.merge(coming(stop), scheduled(stop)); if (mode !== 'live') return own(); const h = heard[stop];
   if (h && Date.now() - h.at < 9000) return h.list;
   try {
     const list = Core.merge(Core.readTimes((await getJSON(`/api/arrivals?city=${city.id}&stop=${stop}`)).arrivals, clock().min), scheduled(stop)); heard[stop] = { at: Date.now(), list }; return list;
-  } catch { return scheduled(stop); }
+  } catch { return own(); }
+}
+// Buses still on their way to a stop, by our own estimate: soonest first.
+function coming(stop) {
+  return [...buses.values()].filter(b => b.track && S[stop][3].includes(b.r)).flatMap(b => { const l = leg(b, stop); return l ? [{ r: b.r, line: b.line, bus: b.b, t: l.t }] : []; }).sort((a, b) => a.t - b.t);
+}
+// One bus on its way to one stop: when, how many stops and how far.
+function leg(b, stop) {
+  if (!b?.track || !R[b.r]) return null; const d = R[b.r].dirs[b.track.k], m = b.at ?? b.track.m, i = d.stops.findIndex((x, n) => x === stop && d.at[n] > m - 10); if (i < 0) return null;
+  const far = Math.max(0, d.at[i] - m), { min } = clock(), told = heard[stop]?.list.find(a => a.bus === b.b && a.t > min - 1)?.t, own = ahead(b, 99).find(n => n.stop === stop)?.eta;
+  return { b, stop, d, from: m, to: d.at[i], far, stops: d.at.filter(x => x > m + 15 && x < d.at[i] - 1).length, t: far < 40 ? min : told ?? own ?? min + far / 330 };
 }
 // What a rider needs to know about today's timetable, if anything.
 function notice() {
@@ -452,6 +509,7 @@ const here = () => sel ? `${Object.keys(sel)[0]}-${Object.values(sel)[0]}` : tab
 let depth = 0;
 function read(hash) { const m = hash.replace('#', '').match(/^(stop|bus|route)-([\w-]+)$/), v = hash.slice(1); return m ? { sel: { [m[1]]: m[1] === 'bus' ? +m[2] : m[2] } } : { tab: v in VIEWS ? v : 'home' }; }
 function go(to, fly = true) {
+  const a = sel, z = to.sel; pair = z?.bus && a?.stop && leg(buses.get(z.bus), a.stop) ? { bus: z.bus, stop: a.stop } : z?.stop && a?.bus && leg(buses.get(a.bus), z.stop) ? { bus: a.bus, stop: z.stop } : null;   // remembers which bus you are waiting for
   const was = here(); if (to.tab) tab = to.tab; open(to.sel || null, fly && !!to.sel); if (here() === was) return;
   try { history.pushState({ depth: ++depth }, '', '#' + here()); } catch {}
   if (!to.sel && fly && /-\d/.test(was)) fit();
@@ -462,7 +520,7 @@ function open(next, fly = true) {
   if (next?.stop && !S[next.stop] || next?.route && !R[next.route]) next = null;
   sel = next; follow = !!next?.bus; $('q').value = ''; if (ride) setRide(false);
   const route = sel?.route || (sel?.bus && buses.get(sel.bus)?.r) || '';
-  if (phone()) sheet(sel ? 56 : tab === 'home' ? 46 : 66);
+  if (phone()) { sheet(sel ? 60 : tab === 'home' ? 40 : 66); slim(!!(sel?.stop || sel?.bus)); } held = false;
   if (map) {
     const rs = sel?.stop ? S[sel.stop][3] : [route]; 
     const serve = sel?.stop ? rs.flatMap(id => Object.keys(R[id].dirs).filter(k => R[id].dirs[k].stops.includes(sel.stop)).map(k => id + '-' + k)) : null; // the direction that calls at this stop is bright, the way back faint
@@ -474,7 +532,7 @@ function open(next, fly = true) {
     // Routes sharing a street are drawn side by side while a stop is selected.
     const near = sel?.stop ? rs : []; map.setPaintProperty('route-on', 'line-offset', near.length > 1 ? ['interpolate', ['linear'], ['zoom'], 10, 0, 12, ['*', .5, side(near)], 14, side(near), 17, ['*', 2.5, side(near)]] : 0);
     map.setPaintProperty('route-on', 'line-width', near.length > 1 ? w(10, 1.5, 13, 3, 16, near.length > 5 ? 4 : 7) : w(10, 3, 13, 5, 16, 11, 18, 14, 22, 50));
-    if (fly) {
+    if (fly && !(phone() && target())) {
       const go = { duration: still ? 0 : 1100, padding: pad() }, flat = map.getPitch() < 5;
       if (sel?.stop) {                               // the stop, plus the nearest bus coming on each route
         const at = [S[sel.stop][2], S[sel.stop][1]]; let far = 500;
@@ -486,7 +544,8 @@ function open(next, fly = true) {
       else if (sel?.route) { const bb = new maplibregl.LngLatBounds(); Object.values(R[sel.route].dirs).forEach(d => d.path.forEach(p => bb.extend(p))); const cam = map.cameraForBounds(bb, { padding: 50 }); map.easeTo({ center: bb.getCenter(), zoom: Math.min(cam?.zoom ?? 12, 13.5), pitch: flat ? 0 : 45, ...go }); }
     }
   }
-  repaint(); render(); if (sel?.stop || tab !== 'home') $('body').scrollTop = 0;
+  if (map) map.setPaintProperty('route-on', 'line-opacity', sel?.stop || sel?.bus ? .45 : 1);
+  repaint(); track(fly && phone()); render(); if (sel?.stop || tab !== 'home') $('body').scrollTop = 0;
 }
 const showTowers = () => map?.setLayoutProperty('towers', 'visibility', towers && !ride && !sel?.bus && !sel?.stop ? 'visible' : 'none');
 const setTowers = () => { towers = !towers; $('sky').setAttribute('aria-pressed', towers); showTowers(); render(true); };
@@ -511,7 +570,7 @@ const setTraffic = () => { traffic = !traffic; showTraffic(); layerButtons(); if
 document.addEventListener('click', e => { const l = e.target.closest('[data-layer]')?.dataset.layer; if (l) l === 'sat' ? setSat() : setTraffic(); });
 $('hud').addEventListener('click', e => { const v = e.target.closest('[data-ride]')?.dataset.ride; if (v) { setRide(v === 'leave' ? false : v); render(true); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && ride) { setRide(false); render(true); } });
-const acts = { sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(46); fit(); }, install: () => $('install').click(), share };
+const acts = { sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(40); fit(); }, install: () => $('install').click(), share };
 $('body').addEventListener('click', e => {
   const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-view],[data-act]'); if (!t) return; const d = t.dataset;
   if (d.view) go({ tab: d.view }); else if (d.act) acts[d.act](); else if (d.save) { save(d.save); say(saved.includes(d.save) ? 'Stop saved' : 'Stop removed'); render(true); }
@@ -526,7 +585,7 @@ $('clear').onclick = () => { $('q').value = ''; $('q').focus(); render(); };
 addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== $('q')) { e.preventDefault(); $('q').focus(); } });
 
 const fit = () => map?.easeTo({ ...HOME, zoom: phone() ? city.home.phoneZoom : HOME.zoom, pitch: $('tilt').textContent === 'Tilt' ? 0 : HOME.pitch, bearing: $('tilt').textContent === 'Tilt' ? 0 : HOME.bearing, padding: pad(), duration: still ? 0 : 900 });
-$('fit').onclick = () => { follow = false; fit(); };
+$('fit').onclick = () => { if (phone() && target()) { held = false; return track(true); } follow = false; fit(); };
 $('in').onclick = () => map?.zoomIn(); $('out').onclick = () => map?.zoomOut();
 $('tilt').onclick = () => { const flat = $('tilt').textContent === 'Flat'; $('tilt').textContent = flat ? 'Tilt' : 'Flat'; map?.easeTo({ pitch: flat ? 0 : HOME.pitch, bearing: flat ? 0 : -14, duration: still ? 0 : 700 }); };
 $('me').onclick = () => navigator.geolocation.getCurrentPosition(p => {
@@ -535,16 +594,17 @@ $('me').onclick = () => navigator.geolocation.getCurrentPosition(p => {
   go({ tab: 'stops' }, false); render(); if (!map) return; const e = document.createElement('div'); e.className = 'me'; window.meMark?.remove(); window.meMark = new maplibregl.Marker({ element: e }).setLngLat(at).addTo(map); map.easeTo({ center: at, zoom: 15 });
 }, e => say(e.code === 1 ? 'Location is blocked. Allow it in your browser’s site settings.' : 'Your location could not be found. Try searching for a street.'), { timeout: 10000, maximumAge: 60000 });
 if (map) {
+  let told = 0; map.on('error', e => { if (!told++) console.info('Some map pictures did not load; the app will keep trying.', e.error?.message || ''); });   // one note, not one per tile
   map.on('click', e => { const f = map.queryRenderedFeatures([[e.point.x - 9, e.point.y - 9], [e.point.x + 9, e.point.y + 9]], { layers: towers && map.getZoom() < 14 ? ['stops', 'towers'] : ['stops'] })[0]; if (f) go({ sel: { stop: f.properties.id } }); });
   map.on('mouseenter', 'stops', () => map.getCanvas().style.cursor = 'pointer'); map.on('mouseleave', 'stops', () => map.getCanvas().style.cursor = '');
-  map.on('dragstart', () => { if (follow && !ride) { follow = false; render(true); } });
+  map.on('dragstart', () => { held = true; if (follow && !ride) { follow = false; render(true); } });
   addEventListener('resize', () => map.setPadding(pad()));
 }
 { // drag the sheet on phones
   let y0 = null, h0; const g = $('grip'), low = () => Math.min(40, 262 / innerHeight * 100), pct = () => $('dock').offsetHeight / innerHeight * 100;
-  g.onpointerdown = e => { y0 = e.clientY; h0 = pct(); g.setPointerCapture(e.pointerId); $('dock').style.transition = 'none'; };
-  g.onpointermove = e => { if (y0 != null) sheet(Math.max(low(), Math.min(88, h0 + (y0 - e.clientY) / innerHeight * 100))); };
-  g.onpointerup = g.onpointercancel = e => { if (y0 == null) return; const moved = Math.abs(e.clientY - y0) > 6, p = pct(); y0 = null; $('dock').style.transition = ''; sheet(!moved ? (p > 60 ? low() : 85) : p < 38 ? low() : p < 66 ? 46 : 85); };
+  g.onpointerdown = e => { if (slimmed()) { h0 = -1; y0 = e.clientY; g.setPointerCapture(e.pointerId); return; } y0 = e.clientY; h0 = pct(); g.setPointerCapture(e.pointerId); $('dock').style.transition = 'none'; };
+  g.onpointermove = e => { if (y0 != null && h0 > 0) sheet(Math.max(low(), Math.min(88, h0 + (y0 - e.clientY) / innerHeight * 100))); };
+  g.onpointerup = g.onpointercancel = e => { if (y0 == null) return; if (h0 < 0) { if (e.clientY - y0 < 12) { slim(false); sheet(72); } y0 = null; return; } const moved = Math.abs(e.clientY - y0) > 6, p = pct(); y0 = null; $('dock').style.transition = ''; if ((sel?.stop || sel?.bus) && (!moved || p < 45)) { slim(true); held = false; return track(true); } sheet(!moved ? (p > 60 ? low() : 85) : p < 38 ? low() : p < 66 ? 46 : 85); };
 }
 
 /* ---------- start: live feed if there is one, otherwise the recording ---------- */
@@ -561,7 +621,7 @@ async function replay() {
   const [h, ...rows] = (await (await fetch(`cities/${city.id}/snapshot.csv`)).text()).trim().split('\n').map(l => l.split(','));
   take(rows.map(v => { const o = Object.fromEntries(h.map((k, i) => [k, v[i]])); for (const k of ['b', 'dir', 'offset', 'speed', 'lng', 'lat']) o[k] = +o[k]; return o; }));
   buses.forEach(b => { if (b.speed < 5) b.hold = Math.min(240, Math.max(4, -b.offset)); });
-  $('replay').hidden = false; $('replay').textContent = 'Preview: real positions recorded at 2:13 pm, December 29. Movement after that is simulated.';
+  if (phone()) setTimeout(() => $('replay').hidden = true, 7000); $('replay').hidden = false; $('replay').textContent = 'Preview: real positions recorded at 2:13 pm, December 29. Movement after that is simulated.';
 }
 render();
 if (map) { $('sat').hidden = false; let was = ''; try { was = localStorage.getItem('satellite'); } catch {} if (was && !PREVIEW) setSat(true); layerButtons(); }
@@ -570,7 +630,7 @@ else {
   mode = 'live'; if (!live) failed = 3;        // no signal yet: the timetable still works while it retries
   let timer; const loop = () => { clearTimeout(timer); timer = setTimeout(async () => { await poll(); loop(); }, Math.min(30000, POLL * 2 ** Math.max(0, failed - 2))); };   // eases off while the feed is down
   loop(); addEventListener('visibilitychange', () => { if (!document.hidden) poll().then(loop); }); addEventListener('online', () => poll().then(loop));
-  $('me').hidden = !navigator.geolocation; if (map) getJSON('/api/traffic?status').then(x => { $('traffic').hidden = !x.enabled; layerButtons(); }).catch(() => {});
+  $('me').hidden = !navigator.geolocation; if (map && live) getJSON('/api/traffic?status').then(x => { $('traffic').hidden = !x.enabled; layerButtons(); }).catch(() => {});
 }
 buildTowers();
 requestAnimationFrame(frame);
