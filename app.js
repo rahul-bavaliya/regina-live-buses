@@ -79,8 +79,9 @@ const hhmm = m => { m = Math.round(m) % 1440; const h = Math.floor(m / 60); retu
 const wait = (m, n) => m - n < 1 ? '<b>Now</b>' : m - n < 60 ? `<b>${Math.floor(m - n)}</b> min` : `<b>${hhmm(m).replace(/ .m/, '')}</b> ${hhmm(m).slice(-2)}`;
 
 /* ---------- map ---------- */
+let sel = null;
 const HOME = { center: [-104.606, 50.446], zoom: 11.9, pitch: 69, bearing: -14 };
-const pad = () => phone() ? { top: 60, bottom: Math.round(innerHeight * .42), left: 0, right: 0 } : { left: 390, right: 0, top: 0, bottom: 0 };
+const pad = () => phone() ? { top: 60, bottom: Math.round(innerHeight * (sel ? .54 : .42)), left: 0, right: 0 } : { left: 390, right: 0, top: 0, bottom: 0 };
 const fc = f => ({ type: 'FeatureCollection', features: f });
 const lines = arr => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: arr.map(decode) } });
 const src = data => ({ type: 'geojson', data });
@@ -91,7 +92,7 @@ try {
     container: 'map', ...HOME, minZoom: 9.5, maxZoom: 18, maxPitch: 78, attributionControl: false, maxBounds: [[-105.3, 50.1], [-103.9, 50.8]],
     style: {
       version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), bodies: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
+      sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), bodies: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
       layers: [
         { id: 'land', type: 'background', paint: { 'background-color': '#1b1733' } },
         { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': '#39325f', 'line-width': w(10, .4, 13, 1, 16, 7, 18, 22) } },
@@ -122,10 +123,12 @@ if (map) {
 }
 
 // Every stop becomes a tower as tall as its number of departures today.
-let towers = true;
+let towers = true, calls = {};
 function buildTowers() {
-  if (!map) return; const service = clock().service || 'weekday', n = {};
+  const service = clock().service || 'weekday', n = calls = {};
   for (const r in times) for (const k in times[r]) { const day = times[r][k][service] || {}; for (const s in day) n[s] = (n[s] || 0) + day[s].length; }
+  for (const id in n) if (!S[id]) delete n[id];
+  if (!map) return;
   map.getSource('towers').setData(fc(Object.keys(n).filter(id => S[id]).map(id => {
     const [, y, x, rs] = S[id], ring = []; for (let i = 0; i <= 6; i++) { const a = i * Math.PI / 3; ring.push([x + Math.cos(a) * 42 / KX, y + Math.sin(a) * 42 / KY]); }
     return { type: 'Feature', properties: { id, n: n[id], rs: '|' + rs.join('|') + '|' }, geometry: { type: 'Polygon', coordinates: [ring] } };
@@ -152,7 +155,7 @@ async function richBase() {
 
 /* ---------- buses ---------- */
 const buses = new Map();
-let mode = '', failed = 0, sel = null, follow = false, ride = false;
+let mode = '', failed = 0, follow = false, ride = false;
 
 function status(b) {
   if (b.r === '0' || b.line === 'Off Route') return ['Off route', ''];
@@ -261,16 +264,19 @@ function ahead(b, count = 8) {
 function scheduled(stop) {
   const { min, service } = clock(), out = [];
   for (const r of S[stop][3]) for (const k in times[r] || {}) for (const t of times[r][k][service]?.[stop] || []) if (t >= min - .5) out.push({ r, line: R[r].heads[k] || R[r].name, t });
-  return out.sort((a, b) => a.t - b.t).slice(0, 14);
+  return out.sort((a, b) => a.t - b.t);
 }
 async function arrivals(stop) {
   if (mode !== 'live') return scheduled(stop);
   try {
     const { min } = clock(); let floor = min - 2;     // the feed sends 12-hour times with no am or pm, in order
-    return (await getJSON('/api/arrivals?stop=' + stop)).arrivals.map(a => {
+    const list = (await getJSON('/api/arrivals?stop=' + stop)).arrivals.map(a => {
       const [h, m] = a.time.split(':').map(Number); let t = (h % 12) * 60 + m; while (t < floor) t += 720; floor = t;
       return { r: a.r, line: a.line, t, bus: a.bus };
     });
+    // The feed returns a short list, so later trips on each route come from the timetable.
+    const end = {}; for (const a of list) end[a.r] = Math.max(end[a.r] ?? 0, a.t);
+    return list.concat(scheduled(stop).filter(a => end[a.r] == null || a.t > end[a.r] + 10)).sort((a, b) => a.t - b.t);
   } catch { return scheduled(stop); }
 }
 
@@ -282,8 +288,34 @@ const save = id => { saved = saved.includes(id) ? saved.filter(s => s !== id) : 
 const chip = id => `<span class="chip" style="${css(routeOf(id))}">${esc(id === '0' ? '–' : id)}</span>`;
 const stopRow = (id, extra = '') => `<button class="row" data-stop="${id}"><span class="pole"></span><span><strong>${esc(S[id][0])}</strong><small>Stop ${id}, route${S[id][3].length > 1 ? 's' : ''} ${S[id][3].join(', ')}</small></span><span class="eta"><small>${extra}</small></span></button>`;
 const busRow = b => { const [t, c] = status(b); return `<button class="row" data-bus="${b.b}">${chip(b.r)}<span><strong>${esc(b.r === '0' ? 'Not in service' : b.line)}</strong><small>Bus ${b.b}</small></span><span class="eta"><small class="${c}">${t}</small></span></button>`; };
-const backBtn = '<button class="back" data-home>Back to all routes</button>';
+const TABS = ['routes', 'buses', 'stops', 'about'];
+let tab = 'routes', stack = [];
+const label = x => !x ? tab === 'about' ? 'the menu' : `all ${tab}` : x.stop ? `stop ${x.stop}` : x.bus ? `bus ${x.bus}` : `route ${x.route}`;
+const backBtn = () => `<button class="back" data-back>Back to ${label(stack.at(-1))}</button>`;
 let nearby = null;
+const views = {
+  routes() {
+    const { all, n } = pulse(), out = new Set(all.map(b => b.r)), late = all.filter(b => status(b)[1] === 'late').sort((a, b) => b.offset - a.offset);
+    return `<div class="keys">${Object.values(R).map(r => `<button class="key${out.has(r.id) || !all.length ? '' : ' none'}" style="${css(r)}" data-route="${r.id}" aria-label="Route ${r.id}, ${esc(r.name)}" title="${esc(r.name)}">${r.id}</button>`).join('')}</div>` +
+      (map && towers ? '<p class="note">Each tower on the map is a stop. The taller it is, the more buses call there today.</p>' : '') +
+      (all.length ? `<h2>${all.length} buses in service</h2><div class="split"><i style="--n:${n.ok};background:#2fb58f"></i><i style="--n:${n.early};background:#7f9cf0"></i><i style="--n:${n.late};background:#ff8d6e"></i></div><p class="tally"><span><b>${n.ok}</b> on time</span><span><b>${n.early}</b> early or waiting</span><span><b>${n.late}</b> late</span></p>` + (late.length ? `<h2>Running late</h2>${late.map(busRow).join('')}` : '') : mode === 'live' ? '<p class="note">No buses are reporting right now. Pick a route to see its stops.</p>' : '');
+  },
+  buses() {
+    const { all } = pulse(); all.sort((a, b) => a.r - b.r || (a.line < b.line ? -1 : 1));
+    return `<h2>${all.length} buses in service</h2>` + (all.length ? all.map(busRow).join('') : '<p class="note">No buses are reporting right now.</p>');
+  },
+  stops() {
+    const busy = Object.keys(calls).sort((a, b) => calls[b] - calls[a]).slice(0, 12);
+    return ($('me').hidden ? '' : '<div class="acts"><button class="act" data-near>Find stops near me</button></div>') +
+      (nearby ? `<h2>Near you</h2>${nearby.map(([id, m]) => stopRow(id, m + ' m')).join('')}` : '') +
+      `<h2>Saved stops</h2>${saved.length ? saved.map(x => stopRow(x)).join('') : '<p class="note">Open a stop and choose “Save” to keep it here.</p>'}` +
+      `<h2>Busiest today</h2>${busy.map(x => stopRow(x, calls[x] + ' buses')).join('')}`;
+  },
+  about() {
+    return `<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service.</p><p>Tap a stop to see every route that calls there and where its buses are. Tap a bus to see its next stops, or ride along behind it.</p><h2>How times work</h2><p>Times at a stop come from TransitLive when it is answering, and from the timetable when it is not. A bus’s next-stop times are estimates.</p>` +
+      `<p class="credit">An independent map, not run by the City of Regina. Bus positions come from <a href="https://transitlive.com/mobile/livemap.php" target="_blank" rel="noopener">TransitLive</a>. Timetable valid to ${new Date(net.end + 'T12:00Z').toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}. Contains information licensed under the Open Government Licence – City of Regina.</p>`;
+  }
+};
 
 function pulse() {
   const all = [...buses.values()].filter(b => b.r !== '0' && b.line !== 'Off Route'), n = { ok: 0, late: 0, early: 0 };
@@ -293,33 +325,44 @@ function header() {
   const t = hhmm(clock().min);
   $('state').innerHTML = mode === 'live' ? (failed > 2 ? navigator.onLine ? '<b>Positions are paused.</b> TransitLive is not answering; trying again.' : '<b>You are offline.</b> Timetables still work.' : `<b>Live</b> at ${t}`) : mode === 'replay' ? `<b>Replay</b> of Tuesday, December 29, ${t}` : 'Finding buses…';
 }
+// Everything that serves one stop: each route, its next times, and every bus out on it.
+function groups(stop, list) {
+  return S[stop][3].map(id => {
+    const next = list.filter(a => a.r === id), out = [...buses.values()].filter(b => b.r === id && b.line !== 'Off Route').map(b => {
+      let away = null, gone = false;
+      if (b.track) { const d = R[id].dirs[b.track.k], i = d.stops.findIndex((x, n) => x === stop && d.at[n] > b.track.m - 25); gone = i < 0 && d.stops.includes(stop); if (i >= 0) away = Math.max(0, i - d.at.findIndex(m => m > b.track.m + 15)); }
+      return { b, away, gone, eta: next.find(a => a.bus === b.b)?.t };
+    }).sort((x, y) => (x.away ?? 999) - (y.away ?? 999));
+    return { id, next, out };
+  }).sort((x, y) => (x.next[0]?.t ?? 9e9) - (y.next[0]?.t ?? 9e9));
+}
+function groupHTML({ id, next, out }, min) {
+  const r = R[id], lines = [...new Set(next.map(a => a.line))];
+  return `<section class="grp" style="${css(r)}"><button class="row" data-route="${id}">${chip(id)}<span><strong>${esc(lines.join(' / ') || r.name)}</strong><small>${next.length > 1 ? 'Then ' + next.slice(1, 4).map(a => hhmm(a.t).replace(/ .m/, '')).join(', ') : next.length ? 'Last one today' : 'No more here today'}</small></span><span class="eta">${next[0] ? wait(next[0].t, min) + `<small>${hhmm(next[0].t)}</small>` : ''}</span></button>` +
+    (out.length ? out.map(({ b, away, gone, eta }) => { const [t, c] = status(b); return `<button class="mini" data-bus="${b.b}"><span><b>Bus ${b.b}</b> ${away == null ? (gone ? 'has passed, going to ' : 'going to ') + esc(b.line) : away === 0 ? 'arrives here next' : `${away + 1} stops away`}</span><small class="${c}">${eta && away != null ? hhmm(eta) : t}</small></button>`; }).join('') : '<p class="mini">No bus out on this route right now</p>') + '</section>';
+}
 let token = 0;
 async function render(keep) {
   const B = $('body'), y = B.scrollTop, q = $('q').value.trim().toLowerCase(), me = ++token; let html = '';
-  $('clear').hidden = !q; header();
+  $('clear').hidden = !q; header(); document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab && !sel && !q ? 'page' : 'false'));
   if (q) html = search(q);
   else if (sel?.stop) {
     const id = sel.stop, s = S[id], list = await arrivals(id); if (me !== token) return; const { min } = clock();
-    html = `<div class="top stop"><div><h2>${esc(s[0])}</h2><p>Stop ${id}</p></div></div><div class="acts"><button class="act alt" data-save="${id}" aria-pressed="${saved.includes(id)}">${saved.includes(id) ? 'Saved' : 'Save this stop'}</button></div>` +
-      (list.length ? list.map(a => { const live = a.bus && buses.has(a.bus); return `<${live ? 'button data-bus="' + a.bus + '"' : 'div'} class="row">${chip(a.r)}<span><strong>${esc(a.line)}</strong><small>${live ? `Bus ${a.bus}${a.t - min < 40 ? ' is on its way' : ''}` : 'Scheduled'}</small></span><span class="eta">${wait(a.t, min)}<small>${hhmm(a.t)}</small></span></${live ? 'button' : 'div'}>`; }).join('') : '<p class="note">No more buses here today.</p>') + backBtn;
+    html = `<div class="top stop"><div><h2>${esc(s[0])}</h2><p>Stop ${id}, ${s[3].length} route${s[3].length > 1 ? 's' : ''}</p></div><button class="keep" data-save="${id}" aria-pressed="${saved.includes(id)}">${saved.includes(id) ? 'Saved' : 'Save'}</button></div>` +
+      groups(id, list).map(g => groupHTML(g, min)).join('') + backBtn();
   } else if (sel?.bus && buses.has(sel.bus)) {
     const b = buses.get(sel.bus), r = routeOf(b.r), [st, c] = status(b), { min } = clock(), next = ahead(b);
     html = `<div class="top" style="${css(r)}"><span class="num">${esc(b.r === '0' ? '–' : b.r)}</span><div><h2>${esc(b.r === '0' ? 'Not in service' : b.line)}</h2><p>Bus ${b.b}</p></div></div>
       <div class="facts"><div><b class="${c}">${st}</b>${c === 'early' && st === 'Waiting' ? 'holding for its departure time' : 'against the timetable'}</div><div><b>${b.speed < 3 ? 'Stopped' : b.speed + ' km/h'}</b>${b.speed < 3 ? 'right now' : 'current speed'}</div></div>
       <div class="acts">${map ? `<button class="act" data-ride aria-pressed="${ride}">${ride ? 'Leave the bus' : 'Ride along'}</button>` : ''}${R[b.r] ? `<button class="act alt" data-route="${b.r}">See route ${b.r}</button>` : ''}</div>` +
-      (next.length ? `<h2>Next stops</h2><ul class="line" style="${css(r)}">${next.map(n => `<li><button class="row" data-stop="${n.stop}"><span><strong>${esc(S[n.stop][0])}</strong><small>Stop ${n.stop}</small></span><span class="eta">${n.eta ? wait(n.eta, min) + `<small>${hhmm(n.eta)}</small>` : ''}</span></button></li>`).join('')}</ul>` : '') + backBtn;
+      (next.length ? `<h2>Next stops</h2><ul class="line" style="${css(r)}">${next.map(n => `<li><button class="row" data-stop="${n.stop}"><span><strong>${esc(S[n.stop][0])}</strong><small>Stop ${n.stop}</small></span><span class="eta">${n.eta ? wait(n.eta, min) + `<small>${hhmm(n.eta)}</small>` : ''}</span></button></li>`).join('')}</ul>` : '') + backBtn();
   } else if (sel?.route) {
     const r = R[sel.route], list = [...buses.values()].filter(b => b.r === r.id).sort((a, b) => a.line < b.line ? -1 : 1);
     html = `<div class="top" style="${css(r)}"><span class="num">${r.id}</span><div><h2>${esc(r.name)}</h2><p>${list.length} bus${list.length === 1 ? '' : 'es'} out now</p></div></div>` + (list.length ? list.map(busRow).join('') : '<p class="note">No bus is reporting on this route right now.</p>') +
-      Object.entries(r.dirs).map(([k, d]) => `<h2>Stops toward ${esc(r.heads[k] || r.name)}</h2><ul class="line" style="${css(r)}">${d.stops.map(s => `<li><button class="row" data-stop="${s}"><span><strong>${esc(S[s][0])}</strong></span><span class="eta"><small>${s}</small></span></button></li>`).join('')}</ul>`).join('') + backBtn;
+      Object.entries(r.dirs).map(([k, d]) => `<h2>Stops toward ${esc(r.heads[k] || r.name)}</h2><ul class="line" style="${css(r)}">${d.stops.map(s => `<li><button class="row" data-stop="${s}"><span><strong>${esc(S[s][0])}</strong></span><span class="eta"><small>${s}</small></span></button></li>`).join('')}</ul>`).join('') + backBtn();
   } else {
     if (sel) { sel = null; follow = false; }
-    const { all, n } = pulse(), out = new Set(all.map(b => b.r)), late = all.filter(b => status(b)[1] === 'late').sort((a, b) => b.offset - a.offset);
-    html = `<div class="keys">${Object.values(R).map(r => `<button class="key${out.has(r.id) || !mode ? '' : ' none'}" style="${css(r)}" data-route="${r.id}" aria-label="Route ${r.id}, ${esc(r.name)}" title="${esc(r.name)}">${r.id}</button>`).join('')}</div>` + (map && towers ? '<p class="note">Each tower on the map is a stop. The taller it is, the more buses call there today.</p>' : '') +
-      (nearby ? `<h2>Stops near you</h2>${nearby.map(([id, m]) => stopRow(id, m + ' m')).join('')}` : '') +
-      (saved.length ? `<h2>Saved stops</h2>${saved.map(s => stopRow(s)).join('')}` : '') +
-      (all.length ? `<h2>${all.length} buses in service</h2><div class="split"><i style="--n:${n.ok};background:#2fb58f"></i><i style="--n:${n.early};background:#7f9cf0"></i><i style="--n:${n.late};background:#ff8d6e"></i></div><p class="tally"><span><b>${n.ok}</b> on time</span><span><b>${n.early}</b> early or waiting</span><span><b>${n.late}</b> late</span></p>` + (late.length ? `<h2>Running late</h2>${late.map(busRow).join('')}` : '') : mode === 'live' ? '<p class="note">No buses are reporting right now. Pick a route to see its stops and timetable.</p>' : '') +
-      `<p class="credit">An independent map, not run by the City of Regina. Bus positions come from <a href="https://transitlive.com/mobile/livemap.php" target="_blank" rel="noopener">TransitLive</a>. Timetable valid to ${new Date(net.end + 'T12:00Z').toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}. Contains information licensed under the Open Government Licence – City of Regina.</p>`;
+    html = views[tab]();
   }
   const f = document.activeElement?.closest?.('#body [data-stop],#body [data-bus],#body [data-route],#body [data-save],#body [data-ride]'), key = f && Object.entries(f.dataset)[0];
   B.innerHTML = html; B.scrollTop = keep ? y : 0;
@@ -334,21 +377,33 @@ function search(q) {
 }
 
 /* ---------- choosing things ---------- */
-function open(next, fly = true) {
+const side = rs => ['match', ['get', 'r'], ...rs.flatMap((id, i) => [id, (i - (rs.length - 1) / 2) * Math.min(4, 14 / rs.length)]), 0];
+function open(next, fly = true, back = false) {
+  if (!next) stack = []; else if (!back && JSON.stringify(sel) !== JSON.stringify(next)) stack.push(sel);
   if (next?.stop && !S[next.stop] || next?.route && !R[next.route]) next = null;
   sel = next; follow = !!next?.bus; ride = false; $('q').value = '';
   const route = sel?.route || (sel?.bus && buses.get(sel.bus)?.r) || '';
   try { history.replaceState(null, '', sel ? `#${Object.keys(sel)[0]}-${Object.values(sel)[0]}` : location.pathname + location.search); } catch {}
-  if (phone()) sheet(sel ? 50 : 46);
+  $('dock').classList.toggle('has', !!sel); if (phone()) sheet(sel ? 56 : 46);
   if (map) {
-    const rs = sel?.stop ? S[sel.stop][3] : [route]; map.setFilter('route-on', ['in', ['get', 'r'], ['literal', rs]]);
-    map.setPaintProperty('routes', 'line-opacity', sel ? .07 : .38);
+    const rs = sel?.stop ? S[sel.stop][3] : [route]; 
+    const serve = sel?.stop ? rs.flatMap(id => Object.keys(R[id].dirs).filter(k => R[id].dirs[k].stops.includes(sel.stop)).map(k => id + '-' + k)) : null; // the direction that calls at this stop is bright, the way back faint
+    map.setFilter('route-on', serve ? ['in', ['get', 'k'], ['literal', serve]] : ['in', ['get', 'r'], ['literal', rs]]);
+    map.setPaintProperty('routes', 'line-opacity', sel?.stop ? ['case', ['in', ['get', 'r'], ['literal', rs]], .3, .05] : sel ? .07 : .38);
     map.setFilter('stops', route ? ['in', `|${route}|`, ['get', 'rs']] : null); map.setLayerZoomRange('stops', route ? 11.5 : 13.2, 24);
     map.setFilter('towers', route ? ['in', `|${route}|`, ['get', 'rs']] : null); showTowers();
     map.getSource('pick').setData(fc(sel?.stop ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [S[sel.stop][2], S[sel.stop][1]] } }] : []));
+    // Routes sharing a street are drawn side by side while a stop is selected.
+    const near = sel?.stop ? rs : []; map.setPaintProperty('route-on', 'line-offset', near.length > 1 ? ['interpolate', ['linear'], ['zoom'], 10, 0, 12, ['*', .5, side(near)], 14, side(near), 17, ['*', 2.5, side(near)]] : 0);
+    map.setPaintProperty('route-on', 'line-width', near.length > 1 ? w(10, 1.5, 13, 3, 16, near.length > 5 ? 4 : 7) : w(10, 3, 13, 5, 16, 11));
     if (fly) {
       const go = { duration: still ? 0 : 1100, padding: pad() }, flat = map.getPitch() < 5;
-      if (sel?.stop) map.easeTo({ center: [S[sel.stop][2], S[sel.stop][1]], zoom: Math.max(map.getZoom(), 14.6), ...go });
+      if (sel?.stop) {                               // the stop, plus the nearest bus coming on each route
+        const at = [S[sel.stop][2], S[sel.stop][1]]; let far = 500;
+        for (const g of groups(sel.stop, [])) { const o = g.out[0]; if (o?.away != null) far = Math.max(far, Math.min(3200, dist(at, [o.b.x, o.b.y]))); }
+        const view = Math.min(innerHeight, innerWidth) * (phone() ? .3 : .3);
+        map.easeTo({ center: at, zoom: Math.max(11.8, Math.min(14.8, Math.log2(78271.5 * .637 * view / far))), pitch: flat ? 0 : 50, ...go });
+      }
       else if (sel?.bus && buses.has(sel.bus)) { const b = buses.get(sel.bus); map.easeTo({ center: [b.x, b.y], zoom: Math.max(map.getZoom(), 15), pitch: flat ? 0 : 68, ...go }); }
       else if (sel?.route) { const bb = new maplibregl.LngLatBounds(); Object.values(R[sel.route].dirs).forEach(d => d.path.forEach(p => bb.extend(p))); const cam = map.cameraForBounds(bb, { padding: 50 }); map.easeTo({ center: bb.getCenter(), zoom: Math.min(cam?.zoom ?? 12, 13.5), pitch: flat ? 0 : 45, ...go }); }
     }
@@ -360,9 +415,13 @@ $('sky').onclick = () => { towers = !towers; $('sky').setAttribute('aria-pressed
 function sheet(v) { document.documentElement.style.setProperty('--sheet', v + 'dvh'); }
 
 $('body').addEventListener('click', e => {
-  const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-home]'); if (!t) return; const d = t.dataset;
-  if ('home' in d) { open(null, false); fit(); } else if (d.save) { save(d.save); render(true); } else if ('ride' in d) { ride = !ride; follow = true; if (!ride) map.easeTo({ zoom: 15, pitch: 68, duration: 900 }); render(true); }
+  const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-back],[data-near]'); if (!t) return; const d = t.dataset;
+  if ('back' in d) { const to = stack.pop(); if (to) open(to, true, true); else { open(null, false); fit(); } } else if ('near' in d) $('me').click(); else if (d.save) { save(d.save); render(true); } else if ('ride' in d) { ride = !ride; follow = true; if (!ride) map.easeTo({ zoom: 15, pitch: 68, duration: 900 }); render(true); }
   else open(d.stop ? { stop: d.stop } : d.bus ? { bus: +d.bus } : { route: d.route });
+});
+$('nav').addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'); if (!t) return; const was = sel; tab = t.dataset.tab; open(null, false);
+  try { history.replaceState(null, '', '#' + tab); } catch {} if (was) fit();
 });
 $('q').addEventListener('input', () => { if (phone()) sheet(82); render(); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('body').querySelector('.row')?.click(); if (e.key === 'Escape') { $('q').value = ''; render(); } });
@@ -375,7 +434,7 @@ $('in').onclick = () => map?.zoomIn(); $('out').onclick = () => map?.zoomOut();
 $('tilt').onclick = () => { const flat = $('tilt').textContent === 'Flat'; $('tilt').textContent = flat ? 'Tilt' : 'Flat'; map?.easeTo({ pitch: flat ? 0 : HOME.pitch, bearing: flat ? 0 : -14, duration: still ? 0 : 700 }); };
 $('me').onclick = () => navigator.geolocation.getCurrentPosition(p => {
   const at = [p.coords.longitude, p.coords.latitude]; nearby = Object.keys(S).map(id => [id, Math.round(dist(at, [S[id][2], S[id][1]]))]).sort((a, b) => a[1] - b[1]).slice(0, 5);
-  open(null, false); if (!map) return; const e = document.createElement('div'); e.className = 'me'; window.meMark?.remove(); window.meMark = new maplibregl.Marker({ element: e }).setLngLat(at).addTo(map); map.easeTo({ center: at, zoom: 15 });
+  tab = 'stops'; open(null, false); if (!map) return; const e = document.createElement('div'); e.className = 'me'; window.meMark?.remove(); window.meMark = new maplibregl.Marker({ element: e }).setLngLat(at).addTo(map); map.easeTo({ center: at, zoom: 15 });
 }, () => { $('state').textContent = 'Your location is blocked. Allow it in the browser’s site settings, or search for a street.'; });
 if (map) {
   map.on('click', e => { const f = map.queryRenderedFeatures([[e.point.x - 9, e.point.y - 9], [e.point.x + 9, e.point.y + 9]], { layers: towers && map.getZoom() < 14 ? ['stops', 'towers'] : ['stops'] })[0]; if (f) open({ stop: f.properties.id }); });
@@ -384,21 +443,21 @@ if (map) {
   addEventListener('resize', () => map.setPadding(pad()));
 }
 { // drag the sheet on phones
-  let y0 = null, h0; const g = $('grip'), pct = () => $('dock').offsetHeight / innerHeight * 100;
+  let y0 = null, h0; const g = $('grip'), low = () => Math.min(40, 262 / innerHeight * 100), pct = () => $('dock').offsetHeight / innerHeight * 100;
   g.onpointerdown = e => { y0 = e.clientY; h0 = pct(); g.setPointerCapture(e.pointerId); $('dock').style.transition = 'none'; };
-  g.onpointermove = e => { if (y0 != null) sheet(Math.max(20, Math.min(88, h0 + (y0 - e.clientY) / innerHeight * 100))); };
-  g.onpointerup = g.onpointercancel = e => { if (y0 == null) return; const moved = Math.abs(e.clientY - y0) > 6, p = pct(); y0 = null; $('dock').style.transition = ''; sheet(!moved ? (p > 60 ? 24 : 85) : p < 34 ? 24 : p < 66 ? 46 : 85); };
+  g.onpointermove = e => { if (y0 != null) sheet(Math.max(low(), Math.min(88, h0 + (y0 - e.clientY) / innerHeight * 100))); };
+  g.onpointerup = g.onpointercancel = e => { if (y0 == null) return; const moved = Math.abs(e.clientY - y0) > 6, p = pct(); y0 = null; $('dock').style.transition = ''; sheet(!moved ? (p > 60 ? low() : 85) : p < 38 ? low() : p < 66 ? 46 : 85); };
 }
 
 /* ---------- start: live feed if there is one, otherwise the recording ---------- */
-let live = false;
+let live = false, noFeed = false;
 const PREVIEW = /claude/.test(location.hostname) || new URLSearchParams(location.search).has('replay'); // hosts with no bus feed play the recording
 async function poll() {
   if (document.hidden && mode) return;
   try {
     const d = await getJSON('/api/buses'); if (!Array.isArray(d.buses)) throw 0;
     const first = !live; live = true; mode = 'live'; failed = 0; take(d.buses); header(); if (first) { richBase(); if (!sel) render(); } return true;
-  } catch { failed++; header(); return false; }
+  } catch (e) { noFeed = !live && / 404$/.test(e.message || ''); failed++; header(); return false; }
 }
 async function replay() {
   mode = 'replay'; skew = Date.UTC(2026, 11, 29, 20, 13, 20) - Date.now();
@@ -408,15 +467,15 @@ async function replay() {
   $('replay').hidden = false; $('replay').textContent = 'Preview: real positions recorded at 2:13 pm, December 29. Movement after that is simulated.';
 }
 render();
-if (PREVIEW) await replay();
+if (PREVIEW || (!await poll() && noFeed)) await replay();
 else {
-  mode = 'live'; if (!await poll()) failed = 3;        // no signal yet: the timetable still works while it retries
+  mode = 'live'; if (!live) failed = 3;        // no signal yet: the timetable still works while it retries
   setInterval(poll, POLL); addEventListener('visibilitychange', () => document.hidden || poll()); addEventListener('online', poll);
   $('me').hidden = !navigator.geolocation;
 }
 buildTowers();
 requestAnimationFrame(frame);
-const link = () => { const m = location.hash.match(/^#(stop|bus|route)-(\d+)$/); if (m) open({ [m[1]]: m[1] === 'bus' ? +m[2] : m[2] }); };
+const link = () => { const m = location.hash.match(/^#(stop|bus|route)-(\d+)$/); if (m) open({ [m[1]]: m[1] === 'bus' ? +m[2] : m[2] }); else if (TABS.includes(location.hash.slice(1))) { tab = location.hash.slice(1); open(null, false); } };
 if (phone()) fit(); link(); if (!sel) render(); addEventListener('hashchange', link);
 /* ---------- install: one tap on Android and Windows, a short how-to on iPhone and iPad ---------- */
 {

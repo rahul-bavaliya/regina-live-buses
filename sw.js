@@ -1,5 +1,5 @@
 // Lets the installed app open quickly, and open at all without a signal. Bus positions are never stored.
-const CACHE = 'regina-buses-v1';
+const CACHE = 'regina-buses-v2';
 const SHELL = ['./', 'app.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'data/network.json', 'data/timetable.json', 'data/streets.json', 'manifest.webmanifest', 'icons/icon-192.png'];
 const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 

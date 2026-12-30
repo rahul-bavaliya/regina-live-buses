@@ -48,6 +48,14 @@ button{border:0;background:none;padding:0;cursor:pointer}
 #clear{position:absolute;right:3px;top:3px;width:44px;height:44px;font-size:22px;color:var(--soft)}
 #body{overflow-y:auto;flex:1;padding:0 20px 20px;overscroll-behavior:contain}
 #grip{display:none}
+#nav{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px 12px;background:var(--drift)}
+#nav button{height:54px;border-radius:14px;display:grid;place-items:center;align-content:center;gap:2px;font-size:13px;font-weight:600;color:var(--soft)}
+#nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+#nav button:hover{color:var(--ink)}#nav [aria-current=page]{background:var(--ink);color:var(--snow)!important}
+.grp{border-left:6px solid var(--c);padding-left:12px;margin:0 0 18px}
+.grp>.row{border:0;padding:2px 0}
+.mini{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;margin:0;padding:6px 0;border-top:1px solid var(--drift);text-align:left;font-size:15px;color:var(--soft)}
+.mini b{color:var(--ink);font-weight:600}.mini small{font-size:14px;white-space:nowrap}button.mini:hover b{text-decoration:underline}
 
 .keys{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:2px 0 6px}
 .key{height:46px;border-radius:12px;background:var(--c);color:var(--t);font:800 17px/1 Anybody,sans-serif;font-stretch:120%}
@@ -77,6 +85,7 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 .top h2{margin:0;font-size:21px;overflow-wrap:break-word}
 .top p{margin:3px 0 0;font-size:15px}
 .top.stop{background:var(--land);color:var(--snow)}
+.top.stop{justify-content:space-between}.keep{flex:none;height:44px;padding:0 16px;border-radius:13px;background:var(--snow);color:var(--ink);font-weight:600}.keep[aria-pressed=true]{background:var(--sun)}
 .back{height:44px;margin:0 0 4px;font-weight:600;color:var(--soft)}
 .back:hover{color:var(--ink)}
 .acts{display:flex;gap:8px;margin:0 0 6px}
@@ -118,7 +127,7 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
  #grip{display:grid;place-items:center;height:26px;width:100%;flex:none;touch-action:none}
  #grip::before{content:"";width:44px;height:5px;border-radius:3px;background:#b9b0dc}
  #head{padding:0 16px 10px}#head h1{font-size:21px}#sub{margin-top:0}#find{margin-top:10px}
- #body{padding:0 16px calc(24px + env(safe-area-inset-bottom))}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
+ #dock.has h1{display:none}#body{padding:0 16px 20px}#nav{padding:6px 10px calc(6px + env(safe-area-inset-bottom))}#nav button{height:50px}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
  #tools{right:max(12px,env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));bottom:auto}#in,#out{display:none!important}
  #replay{left:12px;right:74px;top:calc(12px + env(safe-area-inset-top));font-size:13px;padding:8px 12px}
  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet,46dvh) + 2px)!important}
@@ -136,6 +145,12 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
     <div id="find"><input id="q" type="search" autocomplete="off" placeholder="Street, stop number or bus" aria-label="Find a stop, route or bus"><button id="clear" aria-label="Clear search" hidden>×</button></div>
   </div>
   <div id="body" aria-live="off"></div>
+  <nav id="nav" aria-label="Main menu">
+    <button data-tab="routes"><svg viewBox="0 0 24 24"><circle cx="6" cy="18.500" r="2.500"/><circle cx="18" cy="5.500" r="2.500"/><path d="M8.500 18.500H15a3.500 3.500 0 0 0 0-7H9a3 3 0 0 1 0-6h6.500"/></svg>Routes</button>
+    <button data-tab="buses"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M7.500 17v3M16.500 17v3"/></svg>Buses</button>
+    <button data-tab="stops"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.200 7-11.500A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg>Stops</button>
+    <button data-tab="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/></svg>About</button>
+  </nav>
 </aside>
 <dialog id="how" aria-labelledby="how-t">
   <h2 id="how-t">Add to your Home Screen</h2>
