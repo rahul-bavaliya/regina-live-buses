@@ -1,0 +1,1 @@
+{ "name": "regina-live-buses", "version": "1.0.0", "private": true, "scripts": { "dev": "node dev.mjs" }, "engines": { "node": ">=20.11" } }

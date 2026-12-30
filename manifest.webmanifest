@@ -1,0 +1,1 @@
+{ "name": "Regina live buses", "short_name": "Regina buses", "start_url": "/", "display": "standalone", "background_color": "#1b1733", "theme_color": "#1b1733", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
