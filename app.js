@@ -291,7 +291,7 @@ function pulse() {
 }
 function header() {
   const t = hhmm(clock().min);
-  $('state').innerHTML = mode === 'live' ? (failed > 2 ? '<b>Positions are paused.</b> TransitLive is not answering; trying again.' : `<b>Live</b> at ${t}`) : mode === 'replay' ? `<b>Replay</b> of Tuesday, December 29, ${t}` : 'Finding buses…';
+  $('state').innerHTML = mode === 'live' ? (failed > 2 ? navigator.onLine ? '<b>Positions are paused.</b> TransitLive is not answering; trying again.' : '<b>You are offline.</b> Timetables still work.' : `<b>Live</b> at ${t}`) : mode === 'replay' ? `<b>Replay</b> of Tuesday, December 29, ${t}` : 'Finding buses…';
 }
 let token = 0;
 async function render(keep) {
@@ -391,9 +391,14 @@ if (map) {
 }
 
 /* ---------- start: live feed if there is one, otherwise the recording ---------- */
+let live = false;
+const PREVIEW = /claude/.test(location.hostname) || new URLSearchParams(location.search).has('replay'); // hosts with no bus feed play the recording
 async function poll() {
   if (document.hidden && mode) return;
-  try { const d = await getJSON('/api/buses'); if (!Array.isArray(d.buses)) throw 0; mode = 'live'; failed = 0; take(d.buses); return true; } catch { failed++; return false; }
+  try {
+    const d = await getJSON('/api/buses'); if (!Array.isArray(d.buses)) throw 0;
+    const first = !live; live = true; mode = 'live'; failed = 0; take(d.buses); header(); if (first) { richBase(); if (!sel) render(); } return true;
+  } catch { failed++; header(); return false; }
 }
 async function replay() {
   mode = 'replay'; skew = Date.UTC(2026, 11, 29, 20, 13, 20) - Date.now();
@@ -403,11 +408,28 @@ async function replay() {
   $('replay').hidden = false; $('replay').textContent = 'Preview: real positions recorded at 2:13 pm, December 29. Movement after that is simulated.';
 }
 render();
-if (await poll()) { setInterval(poll, POLL); addEventListener('visibilitychange', () => document.hidden || poll()); $('me').hidden = !navigator.geolocation; richBase(); }
-else await replay();
+if (PREVIEW) await replay();
+else {
+  mode = 'live'; if (!await poll()) failed = 3;        // no signal yet: the timetable still works while it retries
+  setInterval(poll, POLL); addEventListener('visibilitychange', () => document.hidden || poll()); addEventListener('online', poll);
+  $('me').hidden = !navigator.geolocation;
+}
 buildTowers();
 requestAnimationFrame(frame);
 const link = () => { const m = location.hash.match(/^#(stop|bus|route)-(\d+)$/); if (m) open({ [m[1]]: m[1] === 'bus' ? +m[2] : m[2] }); };
 if (phone()) fit(); link(); if (!sel) render(); addEventListener('hashchange', link);
+/* ---------- install: one tap on Android and Windows, a short how-to on iPhone and iPad ---------- */
+{
+  const btn = $('install'), app = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; let ask = null;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (!PREVIEW && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!PREVIEW && !app) {
+    if (ios) btn.hidden = false;
+    ask = window.installAsk || null; if (ask) btn.hidden = false;
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; btn.hidden = false; });
+    addEventListener('appinstalled', () => { btn.hidden = true; ask = null; });
+    btn.onclick = async () => { if (!ask) return $('how').showModal(); const a = ask; ask = null; btn.hidden = true; await a.prompt(); };
+  }
+}
 setInterval(() => { header(); if (!$('q').value) render(true); }, 10000);
 })();

@@ -2,15 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Regina live buses</title>
 <meta name="claude:search" content="A live transit map of Regina, Saskatchewan. Buses move over a tilted 3D dusk map of the city; tap a bus for its next stops, tap a stop for departures, or pick a route from the number keys. Also known as a bus tracker or transit live map.">
 <meta name="theme-color" content="#1b1733">
 <link rel="icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Regina buses">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,500..900&family=Instrument+Sans:wght@400..700&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
 <style>
 /* Prairie dusk: the land is dark, the horizon still holds the sun, the instrument is snow. */
 :root{color-scheme:light;--land:#1b1733;--snow:#f4f1ff;--drift:#e2dcf5;--ink:#1b1733;--soft:#5b5480;--sun:#ff8d6e;--late:#b3261e;--early:#2b51b8;--ok:#0b6b52}
@@ -27,7 +32,14 @@ button{border:0;background:none;padding:0;cursor:pointer}
 #dock{position:fixed;left:16px;top:16px;bottom:16px;width:372px;background:var(--snow);border-radius:26px;display:flex;flex-direction:column;overflow:hidden;z-index:5}
 #head{padding:20px 20px 14px;flex:none}
 #head h1{font-size:27px}
-#state{margin:6px 0 0;font-size:14px;color:var(--soft)}
+#sub{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px;margin-top:4px}
+#install{flex:none;height:36px;padding:0 14px;border-radius:12px;background:var(--sun);font-size:14px;font-weight:600;position:relative}
+#install::after{content:"";position:absolute;inset:-4px}
+#how{border:0;border-radius:24px;background:var(--snow);color:var(--ink);padding:24px;width:min(400px,calc(100vw - 32px))}
+#how::backdrop{background:rgb(27 23 51/.7)}
+#how h2{margin:0 0 12px;font-size:21px}#how ol{margin:0 0 20px;padding-left:22px}#how li{margin:8px 0}
+#how .act{width:100%}
+#state{margin:0;font-size:14px;color:var(--soft)}
 #state b{color:var(--ink);font-weight:600}
 #find{position:relative;margin-top:14px}
 #q{width:100%;height:50px;border:0;border-radius:15px;background:var(--drift);padding:0 46px 0 16px;font-size:16px}
@@ -105,10 +117,10 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
  #dock{left:0;right:0;top:auto;bottom:0;width:auto;height:var(--sheet,46dvh);border-radius:24px 24px 0 0;transition:height .28s cubic-bezier(.2,.8,.2,1)}
  #grip{display:grid;place-items:center;height:26px;width:100%;flex:none;touch-action:none}
  #grip::before{content:"";width:44px;height:5px;border-radius:3px;background:#b9b0dc}
- #head{padding:0 16px 10px}#head h1{font-size:21px}#state{margin-top:2px}#find{margin-top:10px}
- #body{padding:0 16px 24px}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
- #tools{right:12px;top:12px;bottom:auto}#in,#out{display:none!important}
- #replay{left:12px;right:74px;top:12px;font-size:13px;padding:8px 12px}
+ #head{padding:0 16px 10px}#head h1{font-size:21px}#sub{margin-top:0}#find{margin-top:10px}
+ #body{padding:0 16px calc(24px + env(safe-area-inset-bottom))}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
+ #tools{right:max(12px,env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));bottom:auto}#in,#out{display:none!important}
+ #replay{left:12px;right:74px;top:calc(12px + env(safe-area-inset-top));font-size:13px;padding:8px 12px}
  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet,46dvh) + 2px)!important}
 }
 </style>
@@ -120,11 +132,16 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
   <button id="grip" aria-label="Resize panel"></button>
   <div id="head">
     <h1>Regina live buses</h1>
-    <p id="state">Loading the city…</p>
+    <div id="sub"><p id="state">Loading the city…</p><button id="install" hidden>Install app</button></div>
     <div id="find"><input id="q" type="search" autocomplete="off" placeholder="Street, stop number or bus" aria-label="Find a stop, route or bus"><button id="clear" aria-label="Clear search" hidden>×</button></div>
   </div>
   <div id="body" aria-live="off"></div>
 </aside>
+<dialog id="how" aria-labelledby="how-t">
+  <h2 id="how-t">Add to your Home Screen</h2>
+  <ol><li>Tap the browser’s <b>Share</b> button. On some iPhones it is inside the <b>•••</b> menu.</li><li>Choose <b>Add to Home Screen</b>. You may need to scroll down or tap <b>View More</b>.</li><li>Tap <b>Add</b>.</li></ol>
+  <form method="dialog"><button class="act">Got it</button></form>
+</dialog>
 <div id="tools">
   <button id="me" aria-label="Find stops near me" title="Stops near me" hidden><svg viewBox="0 0 24 24"><path d="M12 21s7-6.200 7-11.500A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg></button>
   <button id="sky" aria-label="Show stop towers" title="Stop towers" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M5 20v-6M10 20V4M15 20v-9M20 20V8"/></svg></button>
@@ -133,7 +150,8 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
   <button id="out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button id="home" aria-label="Show the whole city" title="Whole city"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.installAsk=e})</script>
+<script src="vendor/maplibre-gl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

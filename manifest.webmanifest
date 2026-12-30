@@ -1,1 +1,15 @@
-{ "name": "Regina live buses", "short_name": "Regina buses", "start_url": "/", "display": "standalone", "background_color": "#1b1733", "theme_color": "#1b1733", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+{
+  "id": "/", "name": "Regina live buses", "short_name": "Regina buses",
+  "description": "See Regina's buses move on a 3D map, with the next departures at every stop.",
+  "lang": "en-CA", "start_url": "/", "scope": "/", "display": "standalone",
+  "background_color": "#1b1733", "theme_color": "#1b1733", "categories": ["travel", "navigation"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "icons/shot-wide.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "The whole city" },
+    { "src": "icons/shot-phone.png", "sizes": "390x800", "type": "image/png", "form_factor": "narrow", "label": "On a phone" }
+  ]
+}
