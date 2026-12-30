@@ -37,6 +37,8 @@ const now = () => Date.now() + skew;
 const clock = () => Core.clock(now(), city.timezone, net.days);
 const wait = (m, n) => m - n < 1 ? '<b>Now</b>' : m - n < 60 ? `<b>${Math.floor(m - n)}</b> min` : `<b>${hhmm(m).slice(0, -3)}</b> ${hhmm(m).slice(-2)}`;
 
+const PREVIEW = /claude/.test(location.hostname) || new URLSearchParams(location.search).has('replay'); // hosts with no bus feed play the recording
+
 /* ---------- map ---------- */
 let sel = null;
 const HOME = { center: city.home.center, zoom: city.home.zoom, pitch: 69, bearing: -14 };
@@ -347,7 +349,7 @@ const views = {
     return cities.map(c => `<a class="item" href="?city=${encodeURIComponent(c.id)}"${c.id === city.id ? ' aria-current="true"' : ''}><span><strong>${esc(c.name)}, ${esc(c.province)}</strong><small>${esc(c.agency)}, live buses</small></span>${c.id === city.id ? '<b class="ok">Selected</b>' : '<i></i>'}</a>`).join('') + '<p class="note">More Canadian cities are planned.</p>';
   },
   help() {
-    return '<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service. Drag to move, pinch or scroll to zoom, and use two fingers or the right mouse button to turn the view.</p><h2>At a stop</h2><p>Tap a stop to see every route that calls there, the next times, and how many stops away each bus is. Choose “Save” to keep it on the home screen.</p><h2>On a bus</h2><p>Tap a bus for its next stops. “Ride inside” puts you in the bus, “Front” looks at it from the road ahead, and “Behind” follows it. Drag to look around.</p><h2>Satellite and traffic</h2><p>The globe button switches to aerial photos in any view. They are not live. When live traffic is available, the car button colours the streets by speed.</p><h2>How times work</h2><p>Times at a stop are live predictions when available, then the timetable. A bus’s next-stop times are estimates. Get to the stop a few minutes early.</p>';
+    return '<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service. Drag to move, pinch or scroll to zoom, and use two fingers or the right mouse button to turn the view.</p><h2>At a stop</h2><p>Tap a stop to see every route that calls there, the next times, and how many stops away each bus is. Choose “Save” to keep it on the home screen.</p><h2>On a bus</h2><p>Tap a bus for its next stops. “Ride inside” puts you in the bus, “Front” looks at it from the road ahead, and “Behind” follows it. Drag to look around.</p><h2>Satellite and traffic</h2><p>The Satellite button switches to aerial photos in any view, also while you ride. They are not live. When live traffic is available, the Traffic button colours the streets by speed.</p><h2>How times work</h2><p>Times at a stop are live predictions when available, then the timetable. A bus’s next-stop times are estimates. Get to the stop a few minutes early.</p>';
   },
   privacy() {
     return `<h2>What stays on your device</h2><p>Your location is used only in this app to find stops near you, and is never sent to us. Saved stops are kept in this browser. There are no accounts, ads or trackers.</p><h2>What is sent</h2><p>The app asks its own server for bus positions, and for times at the stop you open. Map drawings come from OpenFreeMap, and satellite pictures from Esri when you turn them on. Like any website, these services see your internet address when you connect.</p>`;
@@ -474,12 +476,19 @@ async function share() {
   if (navigator.share) { try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
 }
-const setSat = () => { satellite = !satellite; $('sat').setAttribute('aria-pressed', satellite); showBase(); if (tab === 'menu' && !sel) render(true); };
-const setTraffic = () => { traffic = !traffic; $('traffic').setAttribute('aria-pressed', traffic); showTraffic(); if (tab === 'menu' && !sel) render(true); };
-$('sat').onclick = setSat; $('traffic').onclick = setTraffic;
+const SITE = 'https://regina-live-buses.vercel.app/';
+function layerButtons() {
+  for (const [name, on] of [['sat', satellite], ['traffic', traffic]]) document.querySelectorAll(`[data-layer=${name}]`).forEach(b => { b.setAttribute('aria-pressed', on); b.hidden = $(name).hidden; });
+}
+const setSat = (on = !satellite) => {
+  if (PREVIEW) { $('replay').innerHTML = `Satellite can’t load in this preview. <a href="${SITE}" target="_blank" rel="noopener">Open the live site</a> to use it.`; $('replay').hidden = false; return; }
+  satellite = on; showBase(); layerButtons(); try { localStorage.setItem('satellite', on ? '1' : ''); } catch {} if (tab === 'menu' && !sel) render(true);
+};
+const setTraffic = () => { traffic = !traffic; showTraffic(); layerButtons(); if (tab === 'menu' && !sel) render(true); };
+document.addEventListener('click', e => { const l = e.target.closest('[data-layer]')?.dataset.layer; if (l) l === 'sat' ? setSat() : setTraffic(); });
 $('hud').addEventListener('click', e => { const v = e.target.closest('[data-ride]')?.dataset.ride; if (v) { setRide(v === 'leave' ? false : v); render(true); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && ride) { setRide(false); render(true); } });
-const acts = { sat: setSat, traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(46); fit(); }, install: () => $('install').click(), share };
+const acts = { sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(46); fit(); }, install: () => $('install').click(), share };
 $('body').addEventListener('click', e => {
   const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-view],[data-act]'); if (!t) return; const d = t.dataset;
   if (d.view) go({ tab: d.view }); else if (d.act) acts[d.act](); else if (d.save) { save(d.save); say(saved.includes(d.save) ? 'Stop saved' : 'Stop removed'); render(true); }
@@ -517,7 +526,6 @@ if (map) {
 
 /* ---------- start: live feed if there is one, otherwise the recording ---------- */
 let live = false, noFeed = false;
-const PREVIEW = /claude/.test(location.hostname) || new URLSearchParams(location.search).has('replay'); // hosts with no bus feed play the recording
 async function poll() {
   if (document.hidden && mode) return;
   try {
@@ -533,12 +541,13 @@ async function replay() {
   $('replay').hidden = false; $('replay').textContent = 'Preview: real positions recorded at 2:13 pm, December 29. Movement after that is simulated.';
 }
 render();
+if (map) { $('sat').hidden = false; let was = ''; try { was = localStorage.getItem('satellite'); } catch {} if (was && !PREVIEW) setSat(true); layerButtons(); }
 if (PREVIEW || (!await poll() && noFeed)) await replay();
 else {
   mode = 'live'; if (!live) failed = 3;        // no signal yet: the timetable still works while it retries
   let timer; const loop = () => { clearTimeout(timer); timer = setTimeout(async () => { await poll(); loop(); }, Math.min(30000, POLL * 2 ** Math.max(0, failed - 2))); };   // eases off while the feed is down
   loop(); addEventListener('visibilitychange', () => { if (!document.hidden) poll().then(loop); }); addEventListener('online', () => poll().then(loop));
-  $('me').hidden = !navigator.geolocation; if (map) { $('sat').hidden = false; getJSON('/api/traffic?status').then(x => { $('traffic').hidden = !x.enabled; }).catch(() => {}); }
+  $('me').hidden = !navigator.geolocation; if (map) getJSON('/api/traffic?status').then(x => { $('traffic').hidden = !x.enabled; layerButtons(); }).catch(() => {});
 }
 buildTowers();
 requestAnimationFrame(frame);
