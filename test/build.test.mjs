@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { build, problems } from '../scripts/build-city.mjs';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { build, problems, unzip } from '../scripts/build-city.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfs-test-')), put = (f, s) => fs.writeFileSync(path.join(dir, f), '\uFEFF' + s.trim().replaceAll('\n', '\r\n'));
 put('calendar.txt', `service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20261201,20270115\nOLD,1,1,1,1,1,0,0,20260101,20260601`);
 put('calendar_dates.txt', `service_id,date,exception_type\nWK,20261231,2\nNYE,20261231,1\nWK,20270101,2`);
@@ -17,4 +17,7 @@ test('names are readable', () => { assert.equal(n.routes['4'].name, 'Hillsdale -
 test('a broken timetable is refused', () => {
   assert.deepEqual(problems(made, null, '2026-12-30'), []); assert.match(problems(made, null, '2027-02-01')[0], /ended/);
   assert.match(problems(made, { stops: Object.fromEntries(Array.from({ length: 900 }, (_, i) => [i, 1])), routes: {} }, '2026-12-30')[0], /fell from 900/);
+});
+test('zip files are read without any outside tool', () => {
+  const b = Buffer.from('UEsDBBQAAAAIAGBxnl0EwCbcBwAAABIAAAAKAAAAZmVlZC9hLnR4dEtMSk5ERQBQSwECFAMUAAAACABgcZ5dBMAm3AcAAAASAAAACgAAAAAAAAAAAAAAgAEAAAAAZmVlZC9hLnR4dFBLBQYAAAAAAQABADgAAAAvAAAAAAA=', 'base64'); assert.throws(() => unzip(Buffer.from('nope'))); assert.deepEqual(unzip(b).map(([n, d]) => [n, String(d)]), [['a.txt', 'abcabcabcabcabcabc']]);
 });

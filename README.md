@@ -2,7 +2,7 @@
 
 A live 3D map of Regina's buses that installs like an app. Live at https://regina-live-buses.vercel.app
 
-Plain HTML and JavaScript with three small Vercel functions. No keys, no build step, no packages to install.
+Plain HTML and JavaScript with four small Vercel functions. No keys needed, no build step, no packages to install.
 
     node dev.mjs                      # run it at http://localhost:3000 (Node 22)
     node --test "test/*.test.mjs"     # run the tests
@@ -14,12 +14,19 @@ Plain HTML and JavaScript with three small Vercel functions. No keys, no build s
 | `core.js` | Times, distances and predictions, shared with the tests |
 | `api/_feeds.js` | One adapter per kind of live feed |
 | `api/buses.js`, `api/arrivals.js` | Live positions and arrivals, briefly cached for all riders |
+| `bus3d.js` | The 3D bus, its interior and the stop signs |
+| `api/traffic.js` | Live traffic colours, off until a key is set |
 | `api/health.js` | For an uptime monitor: 200 when healthy, 503 when the feed is down or the timetable has three days or less left |
 | `cities/index.json` | Every city and its settings |
 | `cities/<id>/` | Stops, routes, timetable and streets for one city |
 | `sw.js` | Offline support. Raise the number in `CACHE` when you rename or remove a file |
 
+## Satellite and live traffic
+Satellite pictures come from Esri World Imagery and are not live. Esri asks sites that use it to hold an ArcGIS account; check its terms before launch.
+Live traffic needs a TomTom key: create one at developer.tomtom.com, add it in Vercel under Settings, Environment Variables as `TOMTOM_KEY`, and redeploy. The traffic button then appears by itself.
+
 ## Timetables update themselves
+Every Vercel deployment fetches the newest timetable first (`buildCommand` in `vercel.json`) and keeps the stored one if that fails. A nightly GitHub job does the same between deployments:
 `.github/workflows/timetable.yml` downloads the city's official GTFS file every night, rebuilds the timetable, checks it, and commits only if something changed. Vercel then redeploys. A broken or much smaller file is refused and the run fails, so GitHub emails you. GitHub pauses scheduled jobs after 60 days without activity in the repo; press **Enable** in the Actions tab if that happens.
 
 ## Adding a city

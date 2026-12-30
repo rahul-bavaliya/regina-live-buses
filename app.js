@@ -38,46 +38,68 @@ const wait = (m, n) => m - n < 1 ? '<b>Now</b>' : m - n < 60 ? `<b>${Math.floor(
 /* ---------- map ---------- */
 let sel = null;
 const HOME = { center: city.home.center, zoom: city.home.zoom, pitch: 69, bearing: -14 };
-const pad = () => phone() ? { top: 60, bottom: Math.round(innerHeight * (sel ? .54 : .42)), left: 0, right: 0 } : { left: 390, right: 0, top: 0, bottom: 0 };
+let ride = false;
+const pad = () => phone() ? { top: ride ? 0 : 60, bottom: ride ? 250 : Math.round(innerHeight * (sel ? .54 : .42)), left: 0, right: 0 } : { left: 390, right: 0, top: 0, bottom: 0 };
 const fc = f => ({ type: 'FeatureCollection', features: f });
 const lines = arr => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: arr.map(decode) } });
 const src = data => ({ type: 'geojson', data });
 const w = (...s) => ['interpolate', ['exponential', 1.6], ['zoom'], ...s];
-let map;
+let map, model;
 try {
   map = new maplibregl.Map({
     container: 'map', ...HOME, minZoom: 9.5, maxZoom: 18, maxPitch: 78, attributionControl: false, maxBounds: city.bounds,
     style: {
       version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), bodies: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
+      sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
       layers: [
         { id: 'land', type: 'background', paint: { 'background-color': '#1b1733' } },
-        { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': '#39325f', 'line-width': w(10, .4, 13, 1, 16, 7, 18, 22) } },
-        { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2, 16, 12, 18, 34) } },
+        { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': '#39325f', 'line-width': w(10, .4, 13, 1, 16, 7, 18, 26, 20, 104, 22, 416) } },
+        { id: 'mains', type: 'line', source: 'mains', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2, 16, 12, 18, 48, 20, 192, 22, 768) } },
         { id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 1, 13, 2, 16, 4), 'line-opacity': .38 } },
-        { id: 'route-on', type: 'line', source: 'routes', filter: ['==', ['get', 'r'], ''], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 3, 13, 5, 16, 11) } },
+        { id: 'route-on', type: 'line', source: 'routes', filter: ['==', ['get', 'r'], ''], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': w(10, 3, 13, 5, 16, 11, 18, 14, 22, 130) } },
         { id: 'trails', type: 'line', source: 'trails', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-opacity': ['get', 'o'], 'line-width': w(10, 3, 13, 6, 16, 14) } },
         { id: 'stops', type: 'circle', source: 'stops', minzoom: 13.2, paint: { 'circle-radius': w(13, 2.5, 16, 7), 'circle-color': '#1b1733', 'circle-stroke-color': '#f4f1ff', 'circle-stroke-width': w(13, 1.2, 16, 3), 'circle-pitch-alignment': 'map' } },
         { id: 'towers', type: 'fill-extrusion', source: 'towers', maxzoom: 14.6, paint: {
           'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'n'], 0, '#6257a8', 40, '#8c7ee0', 110, '#dca0ea', 220, '#ff8d6e', 420, '#ffd2b0'],
           'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'n'], 4.5], 13, ['*', ['get', 'n'], 1.8], 14.5, ['*', ['get', 'n'], .5]],
           'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13.6, .9, 14.5, 0], 'fill-extrusion-vertical-gradient': true } },
-        { id: 'pick', type: 'circle', source: 'pick', paint: { 'circle-radius': 11, 'circle-color': '#ff8d6e', 'circle-stroke-color': '#f4f1ff', 'circle-stroke-width': 4, 'circle-pitch-alignment': 'map' } },
-        { id: 'bodies', type: 'fill-extrusion', source: 'bodies', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'z'], 'fill-extrusion-opacity': 1 } }
+        { id: 'pick', type: 'circle', source: 'pick', paint: { 'circle-radius': 11, 'circle-color': '#ff8d6e', 'circle-stroke-color': '#f4f1ff', 'circle-stroke-width': 4, 'circle-pitch-alignment': 'map' } }
       ]
     }
   });
-} catch (e) { map = null; for (const id of ['sky', 'tilt', 'in', 'out', 'fit']) $(id).hidden = true; $('map').innerHTML = '<div id="flat"><h2>The 3D map can’t run here</h2><p>This browser has 3D graphics (WebGL) turned off or missing. Try another browser, or turn on hardware acceleration in its settings. Stops, routes and live times still work.</p></div>'; }
+} catch (e) { map = null; for (const id of ['sky', 'tilt', 'in', 'out', 'fit', 'sat', 'traffic']) $(id).hidden = true; $('map').innerHTML = '<div id="flat"><h2>The 3D map can’t run here</h2><p>This browser has 3D graphics (WebGL) turned off or missing. Try another browser, or turn on hardware acceleration in its settings. Stops, routes and live times still work.</p></div>'; }
 if (map) {
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Streets © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Transit data: ' + esc(city.agency) }));
   if (phone()) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), document.querySelector('.maplibregl-ctrl-attrib')?.removeAttribute('open'); map.setPadding(pad()); map.setVerticalFieldOfView(48);
   await new Promise(r => map.loaded() ? r() : map.once('load', r));
+  model = Bus3D(); map.addLayer(model);
   map.setSky({ 'sky-color': '#4b3f86', 'horizon-color': '#ff9a78', 'fog-color': '#6a4a80', 'sky-horizon-blend': .7, 'horizon-fog-blend': .6, 'fog-ground-blend': .75, 'atmosphere-blend': 0 });
   map.setLight({ anchor: 'map', color: '#ffd9cc', intensity: .45, position: [1.4, 250, 50] });
   for (const [t, y, x] of city.places || []) {
     const e = document.createElement('div'); e.className = 'place'; e.textContent = t; new maplibregl.Marker({ element: e }).setLngLat([x, y]).addTo(map);
   }
 }
+
+// Satellite pictures and live traffic. Both sit under the routes, so they work from every camera.
+let satellite = false, traffic = false, base = false;
+const DRAWN = ['streets', 'mains', 'green', 'park', 'water', 'r1', 'r2', 'rail'];
+function showBase() {
+  if (!map) return;
+  if (satellite && !map.getSource('sat')) {
+    map.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 19, tiles: ['https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], attribution: 'Powered by <a href="https://www.esri.com">Esri</a>. Imagery: Esri, Maxar, Earthstar Geographics' });
+    map.addLayer({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-brightness-max': .88, 'raster-saturation': -.12 } }, 'streets');
+  }
+  if (map.getLayer('sat')) map.setLayoutProperty('sat', 'visibility', satellite ? 'visible' : 'none');
+  for (const id of DRAWN) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', satellite || (base && (id === 'streets' || id === 'mains')) ? 'none' : 'visible');
+  if (map.getLayer('buildings')) map.setPaintProperty('buildings', 'fill-extrusion-color', satellite ? '#b9b3c9' : '#564c86');
+}
+const trafficTiles = () => [`${location.origin}/api/traffic?city=${city.id}&z={z}&x={x}&y={y}&t=${Math.floor(Date.now() / 120000)}`];
+function showTraffic() {
+  if (!map) return;
+  if (traffic && !map.getSource('traffic')) { map.addSource('traffic', { type: 'raster', tileSize: 512, minzoom: 9, maxzoom: 17, tiles: trafficTiles(), attribution: 'Traffic © TomTom' }); map.addLayer({ id: 'traffic', type: 'raster', source: 'traffic', paint: { 'raster-opacity': .9 } }, 'routes'); }
+  if (map.getLayer('traffic')) map.setLayoutProperty('traffic', 'visibility', traffic ? 'visible' : 'none');
+}
+setInterval(() => { if (traffic && !document.hidden) map?.getSource('traffic')?.setTiles(trafficTiles()); }, 120000);
 
 // Every stop becomes a tower as tall as its number of departures today.
 let towers = true, calls = {};
@@ -102,17 +124,17 @@ async function richBase() {
   add({ id: 'green', type: 'fill', 'source-layer': 'landcover', filter: cls('grass', 'wood'), paint: { 'fill-color': '#23274a' } }, 'streets');
   add({ id: 'park', type: 'fill', 'source-layer': 'park', paint: { 'fill-color': '#25304f' } }, 'streets');
   add({ id: 'water', type: 'fill', 'source-layer': 'water', paint: { 'fill-color': '#3d5a9c' } }, 'streets');
-  add({ id: 'r1', type: 'line', 'source-layer': 'transportation', filter: cls('minor', 'service'), paint: { 'line-color': '#39325f', 'line-width': w(11, .3, 13, 1, 16, 8, 18, 26) } }, 'routes');
+  add({ id: 'r1', type: 'line', 'source-layer': 'transportation', filter: cls('minor', 'service'), paint: { 'line-color': '#39325f', 'line-width': w(11, .3, 13, 1, 16, 8, 18, 30, 20, 120, 22, 480) } }, 'routes');
   add({ id: 'rail', type: 'line', 'source-layer': 'transportation', filter: cls('rail'), paint: { 'line-color': '#463d70', 'line-width': 1, 'line-dasharray': [4, 3] } }, 'routes');
-  add({ id: 'r2', type: 'line', 'source-layer': 'transportation', filter: cls('tertiary', 'secondary', 'primary', 'trunk', 'motorway'), layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2.4, 16, 14, 18, 40) } }, 'routes');
-  map.setLayoutProperty('streets', 'visibility', 'none'); map.setLayoutProperty('mains', 'visibility', 'none');
+  add({ id: 'r2', type: 'line', 'source-layer': 'transportation', filter: cls('tertiary', 'secondary', 'primary', 'trunk', 'motorway'), layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2.4, 16, 14, 18, 56, 20, 224, 22, 896) } }, 'routes');
   add({ id: 'names', type: 'symbol', 'source-layer': 'transportation_name', minzoom: 13, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#d9d2f5', 'text-halo-color': '#1b1733', 'text-halo-width': 1.5 } });
   add({ id: 'buildings', type: 'fill-extrusion', 'source-layer': 'building', minzoom: 13, filter: ['!=', ['get', 'hide_3d'], true], paint: { 'fill-extrusion-color': '#564c86', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': .82 } }, 'bodies');
+  base = true; showBase();
 }
 
 /* ---------- buses ---------- */
 const buses = new Map();
-let mode = '', failed = 0, lag = 0, follow = false, ride = false;
+let mode = '', failed = 0, lag = 0, follow = false;
 
 function status(b) {
   if (b.r === '0' || b.line === 'Off Route') return ['Off route', ''];
@@ -125,7 +147,7 @@ function locate(b) {                                 // which way along its rout
   let best = null;
   for (const k in r.dirs) {
     const p = project(r.dirs[k], [b.lng, b.lat], b.dir), named = r.heads[k] && r.heads[k].toLowerCase() === b.line.toLowerCase();
-    const cost = p.cost - (named ? 260 : 0); if (p.off < 180 && (!best || cost < best.cost)) best = { k, m: p.m, cost };
+    const cost = p.cost - (named ? 260 : 0); if (p.off < 180 && (!best || cost < best.cost)) best = { k, m: p.m, cost, off: p.off };
   }
   b.track = best;
 }
@@ -141,9 +163,12 @@ function take(list) {
         b.mk = new maplibregl.Marker({ element: el, anchor: 'center', offset: [0, wasNear ? -34 : 0] }).setLngLat([n.lng, n.lat]).addTo(map);
       }
     }
-    const jump = dist([b.x, b.y], [n.lng, n.lat]) > 900;
+    const was = b.run && b.track ? { k: b.track.k, m: b.at } : null, jump = dist([b.x, b.y], [n.lng, n.lat]) > 900;
     Object.assign(b, n, { fx: jump ? n.lng : b.x, fy: jump ? n.lat : b.y, fh: b.h, t0: t }); if (jump) b.trail = [];
     if (mode === 'live' || !b.track) locate(b);
+    if (mode === 'live') {                            // glide along the street between two reports, not in a straight line across blocks
+      const T = b.track, same = T && was && was.k === T.k && T.m > was.m - 60 && T.m < was.m + 700; b.run = T && T.off < 45 ? { m0: same ? was.m : T.m, m1: same ? Math.max(was.m, T.m) : T.m } : null; b.at = b.run?.m0;
+    }
     paint(b);
   }
   for (const [id, b] of buses) if (!seen.has(id)) { b.mk?.remove(); buses.delete(id); }
@@ -169,7 +194,7 @@ function drive(b, dt) {
     if (dist(p, q.path[0]) < 500) { b.track = { k: other, m: 0 }; b.line = R[b.r].heads[other] || b.line; }
     b.hold = 90;
   }
-  const a = along(d, b.track.m); b.x = a.p[0]; b.y = a.p[1]; b.h += turn(b.h, a.h) * Math.min(1, dt * 5); b.lng = b.x; b.lat = b.y; b.dir = b.h;
+  const a = along(d, b.track.m); b.x = a.p[0]; b.y = a.p[1]; b.h += turn(b.h, a.h) * Math.min(1, dt * 3); b.lng = b.x; b.lat = b.y; b.dir = b.h;
 }
 let last = performance.now(), drawn = 0, wasNear = null;
 function frame(t) {
@@ -177,31 +202,72 @@ function frame(t) {
   const slow = t - drawn > (still ? 1000 : 90), brg = map ? map.getBearing() : 0;
   for (const b of buses.values()) {
     if (mode === 'replay') drive(b, dt);
-    else { const k = still ? 1 : Math.min(1, (t - b.t0) / POLL); b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h = b.fh + turn(b.fh, b.dir) * Math.min(1, k * 2); }
+    else {
+      const k = still ? 1 : Math.min(1, (t - b.t0) / (POLL * 1.1));
+      if (b.run) { b.at = b.run.m0 + (b.run.m1 - b.run.m0) * k; const a = along(R[b.r].dirs[b.track.k], b.at); [b.x, b.y] = a.p; b.h += turn(b.h, a.h) * Math.min(1, dt * 3); }
+      else { b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h = b.fh + turn(b.fh, b.dir) * Math.min(1, k * 2); }
+    }
+    if (b.run || (mode === 'replay' && b.track)) { const a = b.h * Math.PI / 180; b.x += Math.cos(a) * 2.6 / KX; b.y -= Math.sin(a) * 2.6 / KY; }   // keep right
     if (!b.mk) continue;
     b.mk.setLngLat([b.x, b.y]);
-    if (slow) { const up = !wasNear ? 0 : ride && sel?.bus === b.b ? -92 : -34; if (b.up !== up) { b.up = up; b.mk.setOffset([0, up]); } const e = b.trail.at(-1); if (!e || dist(e, [b.x, b.y]) > 18) { b.trail.push([b.x, b.y]); if (b.trail.length > 19) b.trail.shift(); } b.el.style.setProperty('--h', (b.h - brg) + 'deg'); b.el.classList.toggle('still', b.speed < 3); }
+    if (slow) { const up = wasNear ? -34 : 0; if (b.up !== up) { b.up = up; b.mk.setOffset([0, up]); } const e = b.trail.at(-1); if (!e || dist(e, [b.x, b.y]) > 18) { b.trail.push([b.x, b.y]); if (b.trail.length > 19) b.trail.shift(); } b.el.style.setProperty('--h', (b.h - brg) + 'deg'); b.el.classList.toggle('still', b.speed < 3); }
   }
-  if (map && slow) { drawn = t; $('map').classList.toggle('riding', ride); draw(); }
-  if (map && follow && sel?.bus && buses.has(sel.bus) && !map.isMoving()) { const b = buses.get(sel.bus); if (ride) { const near = Math.min(1, dt * 2.2); map.jumpTo({ center: [b.x, b.y], zoom: map.getZoom() + (17.4 - map.getZoom()) * near, pitch: map.getPitch() + (74 - map.getPitch()) * near, bearing: brg + turn(brg, b.h) * near }); } else map.jumpTo({ center: [b.x, b.y] }); }
+  if (map && slow) { drawn = t; draw(); }
+  if (map && wasNear) models();
+  if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b); else map.jumpTo({ center: [b.x, b.y] }); }
+  else if (map && wasNear && slow) map.triggerRepaint();
+}
+// Hand the 3D layer the buses near the view. Seen from above they are enlarged; on a ride they are life size.
+function models() {
+  const c = map.getCenter(), at = ride ? [buses.get(sel.bus)?.x ?? c.lng, buses.get(sel.bus)?.y ?? c.lat] : [c.lng, c.lat], k = ride ? 1 : Math.max(1, 4 * mpp()), out = []; model.cabin = null; model.stops = [];
+  for (const b of buses.values()) {
+    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, k, r: r === OFF ? '' : b.r, c: r.c };
+    if (ride === 'inside' && b.b === sel?.bus) model.cabin = thing; else out.push(thing);
+  }
+  model.buses = out; const b = ride && buses.get(sel?.bus);
+  if (b?.track) { const d = R[b.r].dirs[b.track.k], m = b.at ?? b.track.m; d.stops.forEach((id, i) => { if (d.at[i] > m - 60 && d.at[i] < m + 700) { const h = along(d, d.at[i]).h; model.stops.push({ lng: S[id][2], lat: S[id][1], h, c: '#ffffff' }); } }); }
+}
+const mpp = () => 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** map.getZoom();
+
+/* ---------- riding along: three cameras tied to one bus ---------- */
+let look = 0;
+const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard'];
+function aim(b) {
+  const move = (p, deg, m) => { const a = deg * Math.PI / 180; return [p[0] + Math.sin(a) * m / KX, p[1] + Math.cos(a) * m / KY]; }, at = [b.x, b.y]; let eye, way, up, far;
+  if (ride === 'inside') { way = b.h + look; eye = move(move(at, b.h, 1.35), b.h + 90, .12); up = 2.05; far = 30; }
+  else { const front = ride === 'front', away = front ? 15 : 24, mid = front ? 1.5 : 2.4; way = b.h + look + (front ? 197 : 0); up = front ? 2.9 : 9; eye = move(at, way + 180, away); far = away * up / (up - mid); }
+  map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(...eye), up, new maplibregl.LngLat(...move(eye, way, far)), 0));
+}
+function setRide(view) {
+  const was = ride; ride = view || false; look = 0; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
+  document.querySelectorAll('#hud [data-ride]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ride === ride));
+  if (map && !was !== !ride) {
+    HANDLERS.forEach(h => map[h][ride ? 'disable' : 'enable']()); map.stop();
+    if (ride) { map.setMaxZoom(23); map.setMaxPitch(89); if (phone()) sheet(Math.min(40, 262 / innerHeight * 100)); }
+    else { const b = buses.get(sel?.bus); map.jumpTo({ zoom: 15.5, pitch: isFlat() ? 0 : 68, ...(b ? { center: [b.x, b.y] } : {}) }); map.setMaxPitch(78); map.setMaxZoom(18); model.cabin = null; model.stops = []; }
+    map.setLayoutProperty('stops', 'visibility', ride ? 'none' : 'visible'); showTowers(); map.setPadding(pad());
+  }
+  if (ride) hud();
+}
+function hud() {
+  const b = buses.get(sel?.bus); if (!ride || !b) return; const n = ahead(b)[0], { min } = clock(), r = routeOf(b.r);
+  $('hud-now').innerHTML = `${chip(b.r)}<span><strong>${esc(r === OFF ? 'Not in service' : b.line)}</strong><small>${n ? `Next: ${esc(S[n.stop][0])}${n.eta ? (n.eta - min < 1 ? ', now' : `, ${Math.floor(n.eta - min)} min`) : ''}` : `Bus ${b.b}`}</small></span><b>${b.speed < 3 ? 'Stopped' : Math.round(b.speed) + ' km/h'}</b>`;
+}
+setInterval(hud, 1000);
+if (map) {                                           // drag to look around during a ride, double-tap to look ahead again
+  const el = map.getCanvasContainer(); let x = null;
+  el.addEventListener('pointerdown', e => { if (ride) { x = e.clientX; el.setPointerCapture?.(e.pointerId); } });
+  el.addEventListener('pointermove', e => { if (ride && x != null) { look = turn(0, look + (ride === 'inside' ? -1 : 1) * (e.clientX - x) * .28); x = e.clientX; } });
+  for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, () => x = null); el.addEventListener('dblclick', () => look = 0);
 }
 function draw() {
   const z = map.getZoom(), px = 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** z, near = z > 13; if (near !== wasNear) { wasNear = near; $('map').classList.toggle('near', near);  }
-  const trails = [], bodies = [];
+  const trails = [];
   for (const b of buses.values()) {
     const c = routeOf(b.r).c;
     if (!b.dim) { const T = b.trail, n = Math.max(1, Math.ceil(T.length / 5)); for (let i = 0; i < T.length - 1; i += n) trails.push({ type: 'Feature', properties: { c, o: .08 + .7 * i / T.length }, geometry: { type: 'LineString', coordinates: [...T.slice(i, i + n + 1), ...(i + n >= T.length - 1 ? [[b.x, b.y]] : [])] } }); }
-    if (!near || b.dim) continue;
-    const big = ride && sel?.bus === b.b ? 2.6 : 1, L = Math.max(6.2, 25 * px * big), W = Math.max(1.4, 8 * px * big), H = Math.max(3.2, 15 * px * big), a = b.h * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
-    const [sx, sy] = [L, W]; const part = (l0, l1, w0, w1, base, h, col) => { const m = (w0 + w1) / 2; bodies.push({ type: 'Feature', properties: { c: col, h, z: base }, geometry: { type: 'Polygon', coordinates: [[[l0, w0], [l1, w0], [l1, w1], [l0, w1], [l0, w0]].map(([f, q]) => [b.x + (f * sin + q * cos) / KX, b.y + (f * cos - q * sin) / KY])] } }); };
-    for (const at of [-.62, .6]) for (const q of [-1, 1]) part(sx * (at - .13), sx * (at + .13), q > 0 ? sy * .7 : -sy * 1.06, q > 0 ? sy * 1.06 : -sy * .7, 0, H * .3, '#0d0a1c');   // wheels
-    part(-sx, sx, -sy, sy, H * .12, H * .46, c);                                                       // lower body
-    part(-sx * .98, sx * .98, -sy * .95, sy * .95, H * .46, H * .8, '#2b2650');                            // glass
-    for (const f of [-1, -.5, -.02, .46, .9]) part(sx * f, sx * (f + .07), -sy, sy, H * .46, H * .8, c); // window posts
-    part(-sx, sx, -sy, sy, H * .8, H * .92, c); part(-sx * .55, sx * .3, -sy * .55, sy * .55, H * .92, H * 1.04, '#f4f1ff'); // roof and rooftop unit
-    for (const q of [-.78, .48]) { part(sx, sx * 1.025, sy * q, sy * (q + .3), H * .2, H * .34, '#fff6d8'); part(-sx * 1.025, -sx, sy * q, sy * (q + .3), H * .2, H * .34, '#ff4a3d'); } // lights
   }
-  map.getSource('trails').setData(fc(trails)); map.getSource('bodies').setData(fc(bodies));
+  map.getSource('trails').setData(fc(ride ? [] : trails)); if (!near) model.buses = [];
 }
 
 /* ---------- predictions ---------- */
@@ -271,17 +337,17 @@ const views = {
   menu() {
     return `<h2>City</h2>${link('cities', `${esc(city.name)}, ${esc(city.province)}`, 'Change city')}` +
       `<h2>Go to</h2>${$('me').hidden ? '' : action('near', 'Stops near me')}${link('stops', 'Saved stops', saved.length ? `${saved.length} saved` : 'None yet')}${link('buses', 'All buses in service')}` +
-      (map ? `<h2>Map</h2>${toggle('tilt', '3D view', 'Turn off for a flat map', !isFlat())}${toggle('towers', 'Stop towers', 'Height shows how busy each stop is', towers)}${action('fit', 'Show the whole city')}` : '') +
+      (map ? `<h2>Map</h2>${toggle('tilt', '3D view', 'Turn off for a flat map', !isFlat())}${$('sat').hidden ? '' : toggle('sat', 'Satellite pictures', 'Aerial photos, taken months or years ago', satellite)}${$('traffic').hidden ? '' : toggle('traffic', 'Live traffic', 'Green is moving well, red is slow', traffic)}${toggle('towers', 'Stop towers', 'Height shows how busy each stop is', towers)}${action('fit', 'Show the whole city')}` : '') +
       `<h2>App</h2>${$('install').hidden ? '' : action('install', 'Install app', 'Opens from your home screen or taskbar')}${action('share', 'Share', 'Sends a link to what you are viewing')}${link('help', 'How to use the map')}<a class="item" href="https://github.com/rahul-bavaliya/regina-live-buses/issues/new" target="_blank" rel="noopener"><span><strong>Report a problem</strong><small>Opens GitHub, needs an account there</small></span></a>${link('privacy', 'Privacy')}${link('about', 'About')}`;
   },
   cities() {
     return cities.map(c => `<a class="item" href="?city=${encodeURIComponent(c.id)}"${c.id === city.id ? ' aria-current="true"' : ''}><span><strong>${esc(c.name)}, ${esc(c.province)}</strong><small>${esc(c.agency)}, live buses</small></span>${c.id === city.id ? '<b class="ok">Selected</b>' : '<i></i>'}</a>`).join('') + '<p class="note">More Canadian cities are planned.</p>';
   },
   help() {
-    return '<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service. Drag to move, pinch or scroll to zoom, and use two fingers or the right mouse button to turn the view.</p><h2>At a stop</h2><p>Tap a stop to see every route that calls there, the next times, and how many stops away each bus is. Choose “Save” to keep it on the home screen.</p><h2>On a bus</h2><p>Tap a bus for its next stops. “Ride along” follows behind it.</p><h2>How times work</h2><p>Times at a stop are live predictions when available, then the timetable. A bus’s next-stop times are estimates. Get to the stop a few minutes early.</p>';
+    return '<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service. Drag to move, pinch or scroll to zoom, and use two fingers or the right mouse button to turn the view.</p><h2>At a stop</h2><p>Tap a stop to see every route that calls there, the next times, and how many stops away each bus is. Choose “Save” to keep it on the home screen.</p><h2>On a bus</h2><p>Tap a bus for its next stops. “Ride inside” puts you in the bus, “Front” looks at it from the road ahead, and “Behind” follows it. Drag to look around.</p><h2>Satellite and traffic</h2><p>The globe button switches to aerial photos in any view. They are not live. When live traffic is available, the car button colours the streets by speed.</p><h2>How times work</h2><p>Times at a stop are live predictions when available, then the timetable. A bus’s next-stop times are estimates. Get to the stop a few minutes early.</p>';
   },
   privacy() {
-    return `<h2>What stays on your device</h2><p>Your location is used only in this app to find stops near you, and is never sent to us. Saved stops are kept in this browser. There are no accounts, ads or trackers.</p><h2>What is sent</h2><p>The app asks its own server for bus positions, and for times at the stop you open. Map drawings come from OpenFreeMap. Like any website, these services see your internet address when you connect.</p>`;
+    return `<h2>What stays on your device</h2><p>Your location is used only in this app to find stops near you, and is never sent to us. Saved stops are kept in this browser. There are no accounts, ads or trackers.</p><h2>What is sent</h2><p>The app asks its own server for bus positions, and for times at the stop you open. Map drawings come from OpenFreeMap, and satellite pictures from Esri when you turn them on. Like any website, these services see your internet address when you connect.</p>`;
   },
   about() {
     return `<p>${esc(city.name)} live buses is an independent map. It is not run by ${esc(city.agency)} or the City of ${esc(city.name)}.</p><p>Bus positions and predictions come from <a href="${esc(city.feed.link)}" target="_blank" rel="noopener">${esc(city.feed.name)}</a>. The timetable here runs to ${new Date(net.to + 'T12:00Z').toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.</p><p>${esc(city.licence)}</p><p>Streets and buildings © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, drawn with MapLibre and <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>.</p>`;
@@ -328,14 +394,15 @@ async function render(keep) {
     const b = buses.get(sel.bus), r = routeOf(b.r), [st, c] = status(b), { min } = clock(), next = ahead(b);
     html = `<div class="top" style="${css(r)}"><span class="num">${esc(b.r === '0' ? '–' : b.r)}</span><div><h2>${esc(b.r === '0' ? 'Not in service' : b.line)}</h2><p>Bus ${b.b}</p></div></div>
       <div class="facts"><div><b class="${c}">${st}</b>${c === 'early' && st === 'Waiting' ? 'holding for its departure time' : 'against the timetable'}</div><div><b>${b.speed < 3 ? 'Stopped' : b.speed + ' km/h'}</b>${b.speed < 3 ? 'right now' : 'current speed'}</div></div>
-      <div class="acts">${map ? `<button class="act" data-ride aria-pressed="${ride}">${ride ? 'Leave the bus' : 'Ride along'}</button>` : ''}${R[b.r] ? `<button class="act alt" data-route="${b.r}">See route ${b.r}</button>` : ''}</div>` +
+      <div class="acts">${map ? '<button class="act" data-ride="inside">Ride inside</button><button class="act alt" data-ride="front">Front</button><button class="act alt" data-ride="behind">Behind</button>' : ''}</div>` +
+      (R[b.r] ? `<button class="item" data-route="${esc(b.r)}"><span><strong>See all of route ${esc(b.r)}</strong></span><i></i></button>` : '') +
       (next.length ? `<h2>Next stops</h2><ul class="line" style="${css(r)}">${next.map(n => `<li><button class="row" data-stop="${n.stop}"><span><strong>${esc(S[n.stop][0])}</strong><small>Stop ${n.stop}</small></span><span class="eta">${n.eta ? wait(n.eta, min) + `<small>${hhmm(n.eta)}</small>` : ''}</span></button></li>`).join('')}</ul>` : '');
   } else if (sel?.route) {
     const r = R[sel.route], list = [...buses.values()].filter(b => b.r === r.id).sort((a, b) => a.line < b.line ? -1 : 1);
     html = `<div class="top" style="${css(r)}"><span class="num">${r.id}</span><div><h2>${esc(r.name)}</h2><p>${list.length} bus${list.length === 1 ? '' : 'es'} out now</p></div></div>` + (list.length ? list.map(busRow).join('') : '<p class="note">No bus is reporting on this route right now.</p>') +
       Object.entries(r.dirs).map(([k, d]) => `<h2>Stops toward ${esc(r.heads[k] || r.name)}</h2><ul class="line" style="${css(r)}">${d.stops.map(s => `<li><button class="row" data-stop="${s}"><span><strong>${esc(S[s][0])}</strong></span><span class="eta"><small>${s}</small></span></button></li>`).join('')}</ul>`).join('');
   } else {
-    if (sel) { sel = null; follow = false; header(); }                                       // the bus went out of service
+    if (sel) { sel = null; follow = false; if (ride) setRide(false); header(); }                                       // the bus went out of service
     html = views[tab]();
   }
   const f = document.activeElement?.closest?.('#body [data-stop],#body [data-bus],#body [data-route],#body [data-save],#body [data-ride],#body [data-act]'), key = f && Object.entries(f.dataset)[0];
@@ -365,7 +432,7 @@ function back() { if (depth > 0) history.back(); else go({ tab: 'home' }); }
 addEventListener('popstate', e => { const to = read(location.hash); depth = e.state?.depth ?? 0; if (to.tab) tab = to.tab; const was = sel; open(to.sel || null, !!to.sel); if (was && !to.sel) fit(); });
 function open(next, fly = true) {
   if (next?.stop && !S[next.stop] || next?.route && !R[next.route]) next = null;
-  sel = next; follow = !!next?.bus; ride = false; $('q').value = '';
+  sel = next; follow = !!next?.bus; $('q').value = ''; if (ride) setRide(false);
   const route = sel?.route || (sel?.bus && buses.get(sel.bus)?.r) || '';
   if (phone()) sheet(sel ? 56 : tab === 'home' ? 46 : 66);
   if (map) {
@@ -378,7 +445,7 @@ function open(next, fly = true) {
     map.getSource('pick').setData(fc(sel?.stop ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [S[sel.stop][2], S[sel.stop][1]] } }] : []));
     // Routes sharing a street are drawn side by side while a stop is selected.
     const near = sel?.stop ? rs : []; map.setPaintProperty('route-on', 'line-offset', near.length > 1 ? ['interpolate', ['linear'], ['zoom'], 10, 0, 12, ['*', .5, side(near)], 14, side(near), 17, ['*', 2.5, side(near)]] : 0);
-    map.setPaintProperty('route-on', 'line-width', near.length > 1 ? w(10, 1.5, 13, 3, 16, near.length > 5 ? 4 : 7) : w(10, 3, 13, 5, 16, 11));
+    map.setPaintProperty('route-on', 'line-width', near.length > 1 ? w(10, 1.5, 13, 3, 16, near.length > 5 ? 4 : 7) : w(10, 3, 13, 5, 16, 11, 18, 14, 22, 130));
     if (fly) {
       const go = { duration: still ? 0 : 1100, padding: pad() }, flat = map.getPitch() < 5;
       if (sel?.stop) {                               // the stop, plus the nearest bus coming on each route
@@ -393,7 +460,7 @@ function open(next, fly = true) {
   }
   repaint(); render(); if (sel?.stop || tab !== 'home') $('body').scrollTop = 0;
 }
-const showTowers = () => map?.setLayoutProperty('towers', 'visibility', towers && !sel?.bus && !sel?.stop ? 'visible' : 'none');
+const showTowers = () => map?.setLayoutProperty('towers', 'visibility', towers && !ride && !sel?.bus && !sel?.stop ? 'visible' : 'none');
 const setTowers = () => { towers = !towers; $('sky').setAttribute('aria-pressed', towers); showTowers(); render(true); };
 $('sky').onclick = setTowers;
 function sheet(v) { document.documentElement.style.setProperty('--sheet', v + 'dvh'); }
@@ -404,11 +471,16 @@ async function share() {
   if (navigator.share) { try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
 }
-const acts = { near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(46); fit(); }, install: () => $('install').click(), share };
+const setSat = () => { satellite = !satellite; $('sat').setAttribute('aria-pressed', satellite); showBase(); if (tab === 'menu' && !sel) render(true); };
+const setTraffic = () => { traffic = !traffic; $('traffic').setAttribute('aria-pressed', traffic); showTraffic(); if (tab === 'menu' && !sel) render(true); };
+$('sat').onclick = setSat; $('traffic').onclick = setTraffic;
+$('hud').addEventListener('click', e => { const v = e.target.closest('[data-ride]')?.dataset.ride; if (v) { setRide(v === 'leave' ? false : v); render(true); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && ride) { setRide(false); render(true); } });
+const acts = { sat: setSat, traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(46); fit(); }, install: () => $('install').click(), share };
 $('body').addEventListener('click', e => {
   const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-view],[data-act]'); if (!t) return; const d = t.dataset;
   if (d.view) go({ tab: d.view }); else if (d.act) acts[d.act](); else if (d.save) { save(d.save); say(saved.includes(d.save) ? 'Stop saved' : 'Stop removed'); render(true); }
-  else if ('ride' in d) { ride = !ride; follow = true; if (!ride) map.easeTo({ zoom: 15, pitch: 68, duration: 900 }); render(true); }
+  else if (d.ride) { setRide(d.ride); render(true); }
   else go({ sel: d.stop ? { stop: d.stop } : d.bus ? { bus: +d.bus } : { route: d.route } });
 });
 $('nav').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { $('q').value = ''; go({ tab: t.dataset.tab }); render(); } });
@@ -430,7 +502,7 @@ $('me').onclick = () => navigator.geolocation.getCurrentPosition(p => {
 if (map) {
   map.on('click', e => { const f = map.queryRenderedFeatures([[e.point.x - 9, e.point.y - 9], [e.point.x + 9, e.point.y + 9]], { layers: towers && map.getZoom() < 14 ? ['stops', 'towers'] : ['stops'] })[0]; if (f) go({ sel: { stop: f.properties.id } }); });
   map.on('mouseenter', 'stops', () => map.getCanvas().style.cursor = 'pointer'); map.on('mouseleave', 'stops', () => map.getCanvas().style.cursor = '');
-  map.on('dragstart', () => { if (follow) { follow = ride = false; render(true); } });
+  map.on('dragstart', () => { if (follow && !ride) { follow = false; render(true); } });
   addEventListener('resize', () => map.setPadding(pad()));
 }
 { // drag the sheet on phones
@@ -463,7 +535,7 @@ else {
   mode = 'live'; if (!live) failed = 3;        // no signal yet: the timetable still works while it retries
   let timer; const loop = () => { clearTimeout(timer); timer = setTimeout(async () => { await poll(); loop(); }, Math.min(30000, POLL * 2 ** Math.max(0, failed - 2))); };   // eases off while the feed is down
   loop(); addEventListener('visibilitychange', () => { if (!document.hidden) poll().then(loop); }); addEventListener('online', () => poll().then(loop));
-  $('me').hidden = !navigator.geolocation;
+  $('me').hidden = !navigator.geolocation; if (map) { $('sat').hidden = false; getJSON('/api/traffic?status').then(x => { $('traffic').hidden = !x.enabled; }).catch(() => {}); }
 }
 buildTowers();
 requestAnimationFrame(frame);

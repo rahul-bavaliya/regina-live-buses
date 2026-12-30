@@ -100,8 +100,8 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 .top.stop{justify-content:space-between}.keep{flex:none;height:44px;padding:0 16px;border-radius:13px;background:var(--snow);color:var(--ink);font-weight:600}.keep[aria-pressed=true]{background:var(--sun)}
 .back{height:44px;margin:0 0 4px;font-weight:600;color:var(--soft)}
 .back:hover{color:var(--ink)}
-.acts{display:flex;gap:8px;margin:0 0 6px}
-.act{height:46px;padding:0 18px;border-radius:14px;background:var(--ink);color:var(--snow);font-weight:600;flex:1}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.act{height:46px;padding:0 14px;white-space:nowrap;border-radius:14px;background:var(--ink);color:var(--snow);font-weight:600;flex:1}
 .act.alt{background:var(--drift);color:var(--ink)}
 .act[aria-pressed=true]{background:var(--sun);color:var(--ink)}
 .facts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0 0 14px}
@@ -132,6 +132,10 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 .bus.dim{pointer-events:none}.bus.dim span{opacity:.13}.riding .bus.dim span{opacity:0}
 .place{color:#c9c1ee;font-size:14px;font-weight:500;pointer-events:none;text-shadow:0 0 6px var(--land),0 0 3px var(--land)}
 .maplibregl-ctrl-attrib{font-size:12px}
+.riding .bus,.riding .place{display:none!important}.riding #tools button:not(#sat):not(#traffic){display:none}.riding .maplibregl-canvas{cursor:grab}.riding #map{touch-action:none}
+#hud{position:fixed;left:calc(50% + 194px);bottom:44px;transform:translateX(-50%);z-index:4;width:min(520px,calc(100vw - 560px));min-width:340px;background:var(--snow);border-radius:20px;padding:12px}
+#hud-now{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center}#hud-now strong,#hud-now small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud-now strong{font-weight:600}#hud-now small{font-size:14px;color:var(--soft)}#hud-now>b{white-space:nowrap}
+#hud-views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}#hud-views button{height:44px;border-radius:12px;background:var(--drift);font-weight:600}#hud-views [aria-pressed=true]{background:var(--ink);color:var(--snow)}#hud-views [data-ride=leave]{background:none;box-shadow:inset 0 0 0 2px var(--drift)}
 .me{width:20px;height:20px;border-radius:50%;background:var(--sun);border:4px solid var(--snow)}
 
 @media(max-width:760px){
@@ -141,7 +145,7 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
  #head{padding:0 16px 10px}#head h1{font-size:21px}#sub{margin-top:0}#find{margin-top:10px}
 #body{padding:0 16px 20px}#nav{padding:6px 10px calc(6px + env(safe-area-inset-bottom))}#nav button{height:50px}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
  #flat{inset:0 0 auto 0;height:46dvh;padding:20px 84px 20px 20px;font-size:14px}#toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
- #tools{right:max(12px,env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));bottom:auto}#in,#out{display:none!important}
+ #tools{right:max(12px,env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));bottom:auto}#in,#out,#sky{display:none!important}#hud{left:12px;right:12px;bottom:auto;top:calc(12px + env(safe-area-inset-top));transform:none;width:auto;min-width:0;padding:10px}.riding #tools{top:calc(138px + env(safe-area-inset-top))}.riding #replay{display:none}
  #replay{left:12px;right:74px;top:calc(12px + env(safe-area-inset-top));font-size:13px;padding:8px 12px}
  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet,46dvh) + 2px)!important}
 }
@@ -150,6 +154,10 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 <body>
 <div id="map" aria-label="Map of buses in Regina"></div>
 <div id="replay" hidden></div>
+<div id="hud" hidden>
+  <div id="hud-now"></div>
+  <div id="hud-views"><button data-ride="inside">Inside</button><button data-ride="front">Front</button><button data-ride="behind">Behind</button><button data-ride="leave">Leave</button></div>
+</div>
 <div id="toast" role="status" hidden></div>
 <noscript><p style="position:fixed;inset:auto 16px 16px;z-index:9;background:#f4f1ff;padding:16px;border-radius:14px">This map needs JavaScript. Turn it on, or use <a href="https://transitlive.com">TransitLive</a>.</p></noscript>
 <aside id="dock">
@@ -175,6 +183,8 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 </dialog>
 <div id="tools">
   <button id="me" aria-label="Find stops near me" title="Stops near me" hidden><svg viewBox="0 0 24 24"><path d="M12 21s7-6.200 7-11.500A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg></button>
+  <button id="sat" aria-label="Satellite pictures" title="Satellite pictures" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c3 2.700 3.500 5.500 3.500 8.500s-.5 5.800-3.500 8.500c-3-2.700-3.500-5.500-3.500-8.500s.5-5.800 3.500-8.500z"/></svg></button>
+  <button id="traffic" aria-label="Live traffic" title="Live traffic" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M5 11l1.800-4.500A2 2 0 0 1 8.700 5h6.600a2 2 0 0 1 1.900 1.500L19 11M4 11h16v6H4zM6 17v2M18 17v2M7.500 14h.1M16.500 14h.1"/></svg></button>
   <button id="sky" aria-label="Show stop towers" title="Stop towers" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M5 20v-6M10 20V4M15 20v-9M20 20V8"/></svg></button>
   <button id="tilt" aria-label="Switch between tilted and flat map" title="Tilted or flat">Flat</button>
   <button id="in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -184,6 +194,7 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 <script src="boot.js"></script>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="core.js"></script>
+<script src="bus3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

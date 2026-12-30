@@ -2,7 +2,7 @@
      node scripts/build-city.mjs regina            downloads the file named in cities/index.json
      node scripts/build-city.mjs regina <folder>   uses an unzipped copy
    Nothing is written unless the result looks healthy next to what is there now. */
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { execFileSync } from 'node:child_process'; import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import zlib from 'node:zlib'; import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url';
 const Core = createRequire(import.meta.url)('../core.js');
 
 function table(dir, name, need = true) {
@@ -26,6 +26,17 @@ function simplify(p, eps) {
   if (p.length < 3) return p; const [a, b] = [p[0], p.at(-1)], k = Math.cos(a[1] * Math.PI / 180), dx = (b[0] - a[0]) * k, dy = b[1] - a[1], L = Math.hypot(dx, dy); let far = 0, at = 0;
   for (let i = 1; i < p.length - 1; i++) { const x = (p[i][0] - a[0]) * k, y = p[i][1] - a[1], d = L ? Math.abs(x * dy - y * dx) / L : Math.hypot(x, y); if (d > far) { far = d; at = i; } }
   return far > eps ? [...simplify(p.slice(0, at + 1), eps).slice(0, -1), ...simplify(p.slice(at), eps)] : [a, b];
+}
+
+// Files in a zip archive, by bare name.
+export function unzip(b) {
+  let e = b.length - 22; while (e >= 0 && b.readUInt32LE(e) !== 0x06054b50) e--; if (e < 0) throw new Error('The timetable download is not a zip file');
+  const out = []; let p = b.readUInt32LE(e + 16);
+  for (let n = b.readUInt16LE(e + 10); n--;) {
+    const how = b.readUInt16LE(p + 10), size = b.readUInt32LE(p + 20), nl = b.readUInt16LE(p + 28), at = b.readUInt32LE(p + 42), name = b.toString('utf8', p + 46, p + 46 + nl), from = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28), raw = b.subarray(from, from + size);
+    if (!name.endsWith('/')) out.push([name.split('/').pop(), how === 8 ? zlib.inflateRawSync(raw) : raw]); p += 46 + nl + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
+  }
+  return out;
 }
 
 export function build(dir, city, today) {
@@ -87,7 +98,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: city.timezone }).format(new Date()); let dir = folder;
   if (!dir) {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfs-')); const r = await fetch(city.gtfs, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`${city.gtfs} answered ${r.status}`);
-    fs.writeFileSync(path.join(dir, 'feed.zip'), Buffer.from(await r.arrayBuffer())); execFileSync('unzip', ['-qoj', path.join(dir, 'feed.zip'), '*.txt', '-d', dir]);
+    for (const [name, data] of unzip(Buffer.from(await r.arrayBuffer()))) if (/^[\w-]+\.txt$/.test(name)) fs.writeFileSync(path.join(dir, name), data);
   }
   const at = path.join(root, 'cities', id), old = path.join(at, 'network.json'), prev = fs.existsSync(old) ? JSON.parse(fs.readFileSync(old)) : null, next = build(dir, city, today), bad = problems(next, prev, today);
   if (bad.length) { console.error('Not saved: ' + bad.join('; ')); process.exit(1); }
