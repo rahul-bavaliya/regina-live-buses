@@ -1,0 +1,131 @@
+[
+ {
+  "id": "regina",
+  "name": "Regina",
+  "province": "Saskatchewan",
+  "timezone": "America/Regina",
+  "agency": "Regina Transit",
+  "feed": {
+   "type": "transitlive",
+   "base": "https://transitlive.com",
+   "name": "TransitLive",
+   "link": "https://transitlive.com/mobile/livemap.php"
+  },
+  "gtfs": "https://opengis.regina.ca/reginagtfs/google_transit.zip",
+  "licence": "Contains information licensed under the Open Government Licence – City of Regina.",
+  "home": {
+   "center": [
+    -104.606,
+    50.446
+   ],
+   "zoom": 11.9,
+   "phoneZoom": 10.7
+  },
+  "bounds": [
+   [
+    -105.3,
+    50.1
+   ],
+   [
+    -103.9,
+    50.8
+   ]
+  ],
+  "places": [
+   [
+    "Downtown",
+    50.4515,
+    -104.611
+   ],
+   [
+    "University",
+    50.4125,
+    -104.588
+   ],
+   [
+    "Airport",
+    50.4335,
+    -104.656
+   ],
+   [
+    "Harbour Landing",
+    50.3985,
+    -104.655
+   ],
+   [
+    "Normanview",
+    50.4775,
+    -104.664
+   ],
+   [
+    "Global Transportation Hub",
+    50.4475,
+    -104.752
+   ]
+  ],
+  "colours": {
+   "1": "#46B9A2",
+   "2": "#D26900",
+   "3": "#B5934A",
+   "4": "#CCCC00",
+   "5": "#000080",
+   "6": "#004000",
+   "7": "#3478CB",
+   "8": "#800000",
+   "9": "#9161AD",
+   "10": "#FF00FF",
+   "12": "#009500",
+   "15": "#B700B7",
+   "16": "#808080",
+   "17": "#AB4793",
+   "18": "#A6C639",
+   "21": "#CA0000",
+   "22": "#006C00",
+   "24": "#000000",
+   "30": "#595959",
+   "40": "#09C0CA",
+   "50": "#5B0000",
+   "60": "#CA0000"
+  },
+  "mapColours": {
+   "6": "#6fae7c",
+   "8": "#e8708f",
+   "22": "#84c23c",
+   "12": "#22b64a",
+   "50": "#cf8468",
+   "60": "#ff5c4d",
+   "21": "#f58a7a"
+  },
+  "heads": {
+   "1": [
+    "GTH",
+    "Broad North"
+   ],
+   "15": [
+    "Heritage West"
+   ],
+   "16": [
+    "Lakeridge and Hawkstone"
+   ],
+   "17": [
+    "Maple Ridge West"
+   ],
+   "40": [
+    "Albert South",
+    "Albert North"
+   ],
+   "50": [
+    "Victoria East",
+    "Victoria Downtown"
+   ],
+   "60": [
+    "Arcola East",
+    "Arcola Downtown"
+   ]
+  },
+  "replay": {
+   "at": "2026-12-29T20:13:20Z",
+   "label": "Tuesday, December 29"
+  }
+ }
+]

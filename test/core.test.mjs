@@ -1,0 +1,35 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { createRequire } from 'node:module';
+const C = createRequire(import.meta.url)('../core.js'), json = f => JSON.parse(fs.readFileSync(new URL('../cities/' + f, import.meta.url)));
+const line = pts => { const d = { path: pts }; d.cum = C.measure(pts); return d; };
+
+test('paths survive storing and reading', () => { const p = [[-104.61, 50.45], [-104.6, 50.451]]; assert.deepEqual(C.decode(C.encode(p)), p); });
+test('a bus is matched to the side of the street it is driving on', () => {
+  const d = line([[-104.62, 50.45], [-104.60, 50.45], [-104.60, 50.4501], [-104.62, 50.4501]]), end = d.cum.at(-1);
+  assert.ok(C.project(d, [-104.61, 50.45005], 90).m < end / 2); assert.ok(C.project(d, [-104.61, 50.45005], 270).m > end / 2);
+});
+test('after midnight still counts as the evening before', () => {
+  const c = C.clock(Date.parse('2026-12-30T06:30:00Z'), 'America/Regina', { '2026-12-29': 'a', '2026-12-30': 'b' }); assert.equal(c.service, 'a'); assert.equal(Math.round(c.min), 1470);
+});
+test('daylight time follows the city, not Regina', () => { const at = Date.parse('2027-07-01T16:00:00Z'); assert.equal(C.clock(at, 'America/Toronto', {}).min, 720); assert.equal(C.clock(at, 'America/Regina', {}).min, 600); });
+test('special days', () => {
+  const days = { '2026-12-28': 'wk', '2026-12-31': null, '2027-01-01': 'none' };
+  assert.equal(C.serviceOn('2026-12-31', days).state, 'unknown'); assert.equal(C.serviceOn('2027-01-01', days).state, 'none'); assert.deepEqual(C.serviceOn('2027-01-04', days), { service: 'wk', state: 'old' });
+});
+test('12-hour feed times land in the right half of the day', () => {
+  const at = (now, ...ts) => C.readTimes(ts.map(time => ({ time })), now).map(a => Math.round(a.t));
+  assert.deepEqual(at(722, '12:02:55', '12:59:00', '01:05:00'), [723, 779, 785]); assert.deepEqual(at(1430, '11:55:00', '12:10:00'), [1435, 1450]); assert.deepEqual(at(500, '08:19:00'), [499]);
+});
+test('later trips come from the timetable without repeating the live one', () => {
+  const m = C.merge([{ r: '4', t: 605, bus: 9 }], [{ r: '4', t: 600 }, { r: '4', t: 630 }, { r: '7', t: 610 }]); assert.deepEqual(m.map(a => a.r + a.t), ['4605', '7610', '4630']);
+});
+test('stops ahead come in order and carry the lateness', () => {
+  const d = line([[-104.62, 50.45], [-104.58, 50.45]]); d.stops = ['a', 'b', 'c']; d.at = [500, 1200, 2000];
+  const out = C.ahead({ d, m: 600, day: { a: [600], b: [600], c: [603] }, now: 602, offset: 240, speed: 30 }); assert.deepEqual(out, [{ stop: 'b', eta: 604 }, { stop: 'c', eta: 607 }]);
+});
+test('every city has complete, consistent data', () => {
+  for (const c of json('index.json')) {
+    const n = json(c.id + '/network.json'), t = json(c.id + '/timetable.json'); assert.ok(Object.keys(n.stops).length > 10);
+    for (const [r, x] of Object.entries(n.routes)) for (const [k, d] of Object.entries(x.dirs)) { assert.ok(d.path.length >= 4 && d.path.length % 2 === 0, r); assert.ok(d.stops.every(s => n.stops[s]), r); for (const p in t[r]?.[k] || {}) assert.ok(Object.values(n.days).includes(p) || p === 'saturday', `${r} ${p}`); }
+    for (const s of Object.values(n.stops)) assert.ok(s[1] > c.bounds[0][1] && s[1] < c.bounds[1][1] && s[2] > c.bounds[0][0] && s[2] < c.bounds[1][0], s[0]);
+  }
+});

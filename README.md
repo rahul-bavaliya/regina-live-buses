@@ -1,27 +1,37 @@
 # Regina live buses
 
-A 3D live map of Regina's buses. Plain HTML and JavaScript, with two small Vercel functions that read the TransitLive feed. No keys and no build step.
+A live 3D map of Regina's buses that installs like an app. Live at https://regina-live-buses.vercel.app
 
-## Run it
-    node dev.mjs          # http://localhost:3000 (Node 20.11 or newer)
+Plain HTML and JavaScript with three small Vercel functions. No keys, no build step, no packages to install.
 
-## Put it online
-Push this folder to a GitHub repo and import it in Vercel with the default settings ("Other" framework, no build command).
+    node dev.mjs                      # run it at http://localhost:3000 (Node 22)
+    node --test "test/*.test.mjs"     # run the tests
 
-## How it works
-- `api/buses.js`: bus positions, cached 3 seconds. The page asks every 5 seconds.
-- `api/arrivals.js`: predicted arrivals for one stop, cached 10 seconds.
-- `data/`: routes, stops, timetable and streets. `snapshot.csv` is a recording, played only with `?replay` in the address or in a Claude preview.
-- When online, water, parks, 3D buildings and street names come from OpenFreeMap.
-- A bus's upcoming stop times are the timetable plus how late or early the bus is running. They are estimates.
+## What is where
+| Path | Purpose |
+|---|---|
+| `index.html`, `app.js` | The page |
+| `core.js` | Times, distances and predictions, shared with the tests |
+| `api/_feeds.js` | One adapter per kind of live feed |
+| `api/buses.js`, `api/arrivals.js` | Live positions and arrivals, briefly cached for all riders |
+| `api/health.js` | For an uptime monitor: 200 when healthy, 503 when the feed is down or the timetable has three days or less left |
+| `cities/index.json` | Every city and its settings |
+| `cities/<id>/` | Stops, routes, timetable and streets for one city |
+| `sw.js` | Offline support. Raise the number in `CACHE` when you rename or remove a file |
 
-## Install as an app
-The site is an installable web app. Android and Windows (Chrome or Edge) get an **Install app** button. On iPhone and iPad the button shows the Share, Add to Home Screen steps. `sw.js` stores the app and timetable so it opens offline; bus positions always come from the network.
+## Timetables update themselves
+`.github/workflows/timetable.yml` downloads the city's official GTFS file every night, rebuilds the timetable, checks it, and commits only if something changed. Vercel then redeploys. A broken or much smaller file is refused and the run fails, so GitHub emails you. GitHub pauses scheduled jobs after 60 days without activity in the repo; press **Enable** in the Actions tab if that happens.
 
-## Keep in mind
-- The timetable in `data/` ends January 9, 2027. After that, download the new GTFS from openregina.ca, prepare it with `scripts/build-transit-data.mjs` from github.com/dev048patel/TransitRegina, then run `python3 scripts/build-data.py <that folder>`.
-- TransitLive's feed has no published terms or guarantee, and the site's robots.txt disallows crawlers. Ask Regina Transit before promoting this widely.
+## Adding a city
+1. Add an entry to `cities/index.json`: name, time zone, GTFS address, map centre and bounds, and the live feed.
+2. If its live feed is a new kind, add an adapter in `api/_feeds.js` that returns the same shapes. Today there is one: `transitlive`. Most larger Canadian cities publish GTFS-Realtime, which would be one adapter shared by all of them.
+3. Run `node scripts/build-city.mjs <id>`, add a `streets.json` (it may be `{"major":[],"minor":[]}`), and add the city to the timetable workflow and to `ends` in `api/health.js`.
+4. Check the city's data licence and put its required credit in `licence`.
+
+Very large cities need their timetable split by route before this scales to them; the page loads the whole file today.
+
+## Before promoting it widely
+TransitLive publishes no terms for its feed and its robots.txt turns crawlers away. Ask Regina Transit for permission.
 
 ## Credits
-Contains information licensed under the Open Government Licence - City of Regina, prepared by the TransitRegina project. Streets © OpenStreetMap contributors (ODbL). `data/streets.json` is a derived database under the ODbL.
-MapLibre GL JS is included in `vendor/` under its BSD licence.
+Contains information licensed under the Open Government Licence – City of Regina. The first copy was prepared by the TransitRegina project. Streets © OpenStreetMap contributors (ODbL); `streets.json` is a derived database under the ODbL. MapLibre GL JS (BSD) is in `vendor/`. Anybody and Instrument Sans (OFL) are in `fonts/`.

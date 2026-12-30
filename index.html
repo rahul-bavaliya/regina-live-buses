@@ -13,11 +13,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Regina buses">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,500..900&family=Instrument+Sans:wght@400..700&display=swap">
+<meta name="description" content="Watch Regina's buses move on a live 3D map, and see the next departures from every stop.">
+<meta property="og:title" content="Regina live buses"><meta property="og:description" content="Live buses on a 3D map, with the next departures from every stop.">
+<meta property="og:image" content="https://regina-live-buses.vercel.app/icons/shot-wide.png"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <style>
 /* Prairie dusk: the land is dark, the horizon still holds the sun, the instrument is snow. */
+@font-face{font-family:Anybody;src:url(fonts/anybody.woff2) format("woff2");font-weight:100 900;font-stretch:50% 150%;font-display:swap}
+@font-face{font-family:"Instrument Sans";src:url(fonts/instrument-sans.woff2) format("woff2");font-weight:400 700;font-display:swap}
 :root{color-scheme:light;--land:#1b1733;--snow:#f4f1ff;--drift:#e2dcf5;--ink:#1b1733;--soft:#5b5480;--sun:#ff8d6e;--late:#b3261e;--early:#2b51b8;--ok:#0b6b52}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%}
@@ -31,7 +34,8 @@ button{border:0;background:none;padding:0;cursor:pointer}
 
 #dock{position:fixed;left:16px;top:16px;bottom:16px;width:372px;background:var(--snow);border-radius:26px;display:flex;flex-direction:column;overflow:hidden;z-index:5}
 #head{padding:20px 20px 14px;flex:none}
-#head h1{font-size:27px}
+#bar{display:flex;align-items:center;gap:10px;min-height:44px}#head h1{font-size:25px;flex:1;overflow-wrap:break-word}
+#bar button{flex:none;width:44px;height:44px;border-radius:14px;background:var(--drift);display:grid;place-items:center}#bar button:hover{background:#d3caee}#bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #sub{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px;margin-top:4px}
 #install{flex:none;height:36px;padding:0 14px;border-radius:12px;background:var(--sun);font-size:14px;font-weight:600;position:relative}
 #install::after{content:"";position:absolute;inset:-4px}
@@ -48,10 +52,18 @@ button{border:0;background:none;padding:0;cursor:pointer}
 #clear{position:absolute;right:3px;top:3px;width:44px;height:44px;font-size:22px;color:var(--soft)}
 #body{overflow-y:auto;flex:1;padding:0 20px 20px;overscroll-behavior:contain}
 #grip{display:none}
-#nav{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px 12px;background:var(--drift)}
+#nav{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:8px 10px;background:var(--drift)}
 #nav button{height:54px;border-radius:14px;display:grid;place-items:center;align-content:center;gap:2px;font-size:13px;font-weight:600;color:var(--soft)}
 #nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 #nav button:hover{color:var(--ink)}#nav [aria-current=page]{background:var(--ink);color:var(--snow)!important}
+.item{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:54px;padding:8px 0;border-bottom:1px solid var(--drift);text-align:left;color:var(--ink);text-decoration:none}
+.item strong{display:block;font-weight:600}.item small{display:block;font-size:14px;color:var(--soft)}.item:hover strong{text-decoration:underline;text-underline-offset:3px}
+.item i{flex:none;width:9px;height:9px;border:solid var(--soft);border-width:2.4px 2.4px 0 0;transform:rotate(45deg);margin-right:4px}
+.item u{flex:none;width:48px;height:28px;border-radius:14px;background:#a79fc9;position:relative}.item u::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+.item[aria-checked=true] u{background:var(--ink)}.item[aria-checked=true] u::after{transform:translateX(20px)}
+.notice{background:#ffe0d6;border-radius:14px;padding:12px 14px;margin:0 0 14px;font-size:15px}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9;background:var(--snow);color:var(--ink);border-radius:14px;padding:12px 18px;font-weight:600;max-width:calc(100vw - 32px);overflow-wrap:anywhere;box-shadow:0 0 0 3px var(--land)}
+#flat{position:absolute;inset:0 0 0 388px;display:grid;place-content:center;gap:10px;padding:32px;color:#f4f1ff;max-width:560px}#flat h2,#flat p{margin:0}
 .grp{border-left:6px solid var(--c);padding-left:12px;margin:0 0 18px}
 .grp>.row{border:0;padding:2px 0}
 .mini{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;margin:0;padding:6px 0;border-top:1px solid var(--drift);text-align:left;font-size:15px;color:var(--soft)}
@@ -127,7 +139,8 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
  #grip{display:grid;place-items:center;height:26px;width:100%;flex:none;touch-action:none}
  #grip::before{content:"";width:44px;height:5px;border-radius:3px;background:#b9b0dc}
  #head{padding:0 16px 10px}#head h1{font-size:21px}#sub{margin-top:0}#find{margin-top:10px}
- #dock.has h1{display:none}#body{padding:0 16px 20px}#nav{padding:6px 10px calc(6px + env(safe-area-inset-bottom))}#nav button{height:50px}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
+#body{padding:0 16px 20px}#nav{padding:6px 10px calc(6px + env(safe-area-inset-bottom))}#nav button{height:50px}.top{margin-inline:-16px;padding:14px 16px}.top .num{font-size:42px}
+ #flat{inset:0 0 auto 0;height:46dvh;padding:20px 84px 20px 20px;font-size:14px}#toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
  #tools{right:max(12px,env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));bottom:auto}#in,#out{display:none!important}
  #replay{left:12px;right:74px;top:calc(12px + env(safe-area-inset-top));font-size:13px;padding:8px 12px}
  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet,46dvh) + 2px)!important}
@@ -137,19 +150,22 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 <body>
 <div id="map" aria-label="Map of buses in Regina"></div>
 <div id="replay" hidden></div>
+<div id="toast" role="status" hidden></div>
+<noscript><p style="position:fixed;inset:auto 16px 16px;z-index:9;background:#f4f1ff;padding:16px;border-radius:14px">This map needs JavaScript. Turn it on, or use <a href="https://transitlive.com">TransitLive</a>.</p></noscript>
 <aside id="dock">
   <button id="grip" aria-label="Resize panel"></button>
   <div id="head">
-    <h1>Regina live buses</h1>
+    <div id="bar"><button id="back" aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="title">Regina live buses</h1><button id="gohome" aria-label="Home" title="Home" hidden><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></svg></button></div>
     <div id="sub"><p id="state">Loading the city…</p><button id="install" hidden>Install app</button></div>
     <div id="find"><input id="q" type="search" autocomplete="off" placeholder="Street, stop number or bus" aria-label="Find a stop, route or bus"><button id="clear" aria-label="Clear search" hidden>×</button></div>
   </div>
   <div id="body" aria-live="off"></div>
   <nav id="nav" aria-label="Main menu">
+    <button data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></svg>Home</button>
     <button data-tab="routes"><svg viewBox="0 0 24 24"><circle cx="6" cy="18.500" r="2.500"/><circle cx="18" cy="5.500" r="2.500"/><path d="M8.500 18.500H15a3.500 3.500 0 0 0 0-7H9a3 3 0 0 1 0-6h6.500"/></svg>Routes</button>
-    <button data-tab="buses"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M7.500 17v3M16.500 17v3"/></svg>Buses</button>
     <button data-tab="stops"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.200 7-11.500A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg>Stops</button>
-    <button data-tab="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/></svg>About</button>
+    <button data-tab="buses"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M7.500 17v3M16.500 17v3"/></svg>Buses</button>
+    <button data-tab="menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
   </nav>
 </aside>
 <dialog id="how" aria-labelledby="how-t">
@@ -163,10 +179,11 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
   <button id="tilt" aria-label="Switch between tilted and flat map" title="Tilted or flat">Flat</button>
   <button id="in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-  <button id="home" aria-label="Show the whole city" title="Whole city"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button id="fit" aria-label="Show the whole city" title="Whole city"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 </div>
-<script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.installAsk=e})</script>
+<script src="boot.js"></script>
 <script src="vendor/maplibre-gl.js"></script>
+<script src="core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

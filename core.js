@@ -1,0 +1,82 @@
+/* City-neutral transit maths. Used by the page and by the tests; touches no page and no network. */
+(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.Core = make(); })(typeof self !== 'undefined' ? self : this, function () {
+  const RAD = Math.PI / 180;
+  const dist = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] + b[1]) / 2 * RAD), (a[1] - b[1]) * 111200);
+  const bearing = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD + 360) % 360;
+  const turn = (a, b) => ((b - a + 540) % 360 + 360) % 360 - 180;
+
+  // Paths are stored as whole-number steps of 0.00001 degree: [lat, lng, dLat, dLng, ...]
+  const encode = pts => { const out = []; let y = 0, x = 0; for (const [lng, lat] of pts) { const Y = Math.round(lat * 1e5), X = Math.round(lng * 1e5); out.push(Y - y, X - x); y = Y; x = X; } return out; };
+  const decode = a => { const p = []; let y = 0, x = 0; for (let i = 0; i < a.length; i += 2) p.push([(x += a[i + 1]) / 1e5, (y += a[i]) / 1e5]); return p; };
+  const measure = path => { const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + dist(path[i - 1], path[i])); return cum; };
+
+  // Nearest spot on a path. With a heading, prefers the stretch going the same way; without, the earliest one.
+  function project(d, pt, head = null, lo = 0, hi = Infinity) {
+    const kx = 111320 * Math.cos(pt[1] * RAD), ky = 111200; let best = { cost: Infinity, m: lo, off: Infinity };
+    for (let i = 1; i < d.path.length; i++) {
+      if (d.cum[i] < lo || d.cum[i - 1] > hi) continue;
+      const a = d.path[i - 1], b = d.path[i], bx = (b[0] - a[0]) * kx, by = (b[1] - a[1]) * ky, L2 = bx * bx + by * by; if (!L2) continue;
+      const ax = (pt[0] - a[0]) * kx, ay = (pt[1] - a[1]) * ky, t = Math.max(0, Math.min(1, (ax * bx + ay * by) / L2)), off = Math.hypot(ax - bx * t, ay - by * t);
+      const m = d.cum[i - 1] + (d.cum[i] - d.cum[i - 1]) * t; if (m < lo || m > hi) continue;
+      const cost = off + (head == null ? (m - lo) * .02 : Math.abs(turn(head, bearing(a, b))) * 1.2);
+      if (cost < best.cost) best = { cost, m, off };
+    }
+    return best;
+  }
+  function along(d, m) {
+    const n = d.cum.length; m = Math.max(0, Math.min(d.cum[n - 1], m)); let i = 1; while (i < n - 1 && d.cum[i] < m) i++;
+    const a = d.path[i - 1], b = d.path[i], t = (m - d.cum[i - 1]) / (d.cum[i] - d.cum[i - 1] || 1);
+    return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h: bearing(a, b) };
+  }
+
+  // Local service day: minutes since midnight, running past 1440 until 3 am, and which timetable applies.
+  const fmts = {};
+  function clock(ts, tz, days) {
+    const f = fmts[tz] ||= new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const v = Object.fromEntries(f.formatToParts(ts).map(p => [p.type, p.value])); let min = +v.hour * 60 + +v.minute + v.second / 60, iso = `${v.year}-${v.month}-${v.day}`;
+    if (min < 180) { min += 1440; iso = new Date(Date.parse(iso + 'T12:00Z') - 864e5).toISOString().slice(0, 10); }
+    return { min, iso, ...serviceOn(iso, days) };
+  }
+  // state: 'ok', 'none' (no buses that day), 'unknown' (not in the data) or 'old' (timetable has ended; same weekday borrowed)
+  function serviceOn(iso, days) {
+    if (iso in days) { const s = days[iso]; return s === 'none' ? { service: null, state: 'none' } : s == null ? { service: null, state: 'unknown' } : { service: s, state: 'ok' }; }
+    const wd = x => new Date(x + 'T12:00Z').getUTCDay(), same = Object.keys(days).filter(k => wd(k) === wd(iso) && days[k] && days[k] !== 'none').sort();
+    const all = same.map(k => days[k]), usual = all.sort((a, b) => all.filter(x => x === b).length - all.filter(x => x === a).length)[0];
+    return usual ? { service: usual, state: 'old' } : { service: null, state: 'unknown' };
+  }
+  const hhmm = m => { m = Math.floor(m + 1e-6) % 1440; const h = Math.floor(m / 60); return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+
+  // TransitLive sends 12-hour times with no am or pm, soonest first.
+  function readTimes(list, now) {
+    let floor = now - 2;
+    return list.map(a => { const [h, m, s] = a.time.split(':').map(Number); let t = (h % 12) * 60 + m + (s || 0) / 60; while (t < floor) t += 720; floor = Math.max(floor, t - 1); return { r: a.r, line: a.line, t, bus: a.bus }; });
+  }
+  // Live times first, then later trips on each route from the timetable.
+  function merge(live, planned) {
+    const end = {}; for (const a of live) end[a.r] = Math.max(end[a.r] ?? 0, a.t);
+    return live.concat(planned.filter(a => end[a.r] == null || a.t > end[a.r] + 10)).sort((a, b) => a.t - b.t);
+  }
+  // When a bus reaches the stops ahead: timetable plus its own lateness, never faster than it could drive.
+  function ahead({ d, m, day, now, offset, speed, count = 8 }) {
+    const out = [], off = offset > 0 || speed >= 5 ? offset / 60 : 0; let prev = now, drift = 0;
+    for (let i = 0; i < d.stops.length && out.length < count; i++) {
+      const gap = d.at[i] - m; if (gap < 15) continue;
+      const soonest = now + gap / 600, guess = Math.max(soonest, now + gap / 330); let best = null, eta = null;
+      for (const t of day[d.stops[i]] || []) { const e = Math.abs(t + off - guess); if (e < 12 && (!best || e < best.e)) best = { e, t: t + off }; }
+      if (best) { eta = best.t + drift; if (eta < soonest) { drift += soonest - eta; eta = soonest; } prev = eta = Math.max(prev, eta); }
+      out.push({ stop: d.stops[i], eta });
+    }
+    return out;
+  }
+
+  // Keeps a colour's hue but lifts it until it shows on a dark map.
+  function lift(hex) {
+    let [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let h = 0, l = (mx + mn) / 2; const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    if (d) h = 60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    const lum = () => .2126 * r ** 2.2 + .7152 * g ** 2.2 + .0722 * b ** 2.2;
+    while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
+    return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  }
+  return { dist, bearing, turn, encode, decode, measure, project, along, clock, serviceOn, hhmm, readTimes, merge, ahead, lift };
+});

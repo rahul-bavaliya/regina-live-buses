@@ -1,9 +1,9 @@
-"""Builds data/network.json, data/timetable.json and data/streets.json.
-Usage: python3 scripts/build-data.py <folder holding the prepared Open Regina files>
-Transit data: City of Regina (Open Government Licence). Streets: OpenStreetMap contributors (ODbL)."""
+"""Builds a city's streets.json, the street grid shown until the online map loads.
+Usage: python3 scripts/build-streets.py <folder with data/walk-graph.json from TransitRegina> regina
+Streets: OpenStreetMap contributors (ODbL)."""
 import json,re,sys,math,glob,os
 R=sys.argv[1].rstrip('/')+'/'; M=R+'src/models/data/'
-out=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','data')
+out=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','cities',sys.argv[2])
 def rdp(p,eps):
     if len(p)<3: return p
     (y0,x0),(y1,x1)=p[0],p[-1]; k=.637
@@ -18,17 +18,6 @@ def enc(p):
     for y,x in p:
         Y,X=round(y*1e5),round(x*1e5); r+=[Y-a,X-b]; a,b=Y,X
     return r
-s=open(M+'transitStops.ts').read()
-stops={m[0]:[m[1].strip(),float(m[2]),float(m[3])] for m in re.findall(r'"STOP_ID": "(\w+)",\s*"STOP_NAME": "(.*?)",\s*"LAT": "([\d.]+)",\s*"LON": "(-[\d.]+)"',s)}
-sr=json.load(open(M+'gtfsStopRoutes.json')); seq=json.load(open(M+'gtfsStopSequences.json')); shp=json.load(open(M+'gtfsDirectionalShapes.json'))
-col={m[0]:(m[1],m[2]) for m in re.findall(r'route_id: (\d+),.*?name: "(.*?)",\s*colour: "(#\w+)"',open(M+'transitColors.ts').read(),re.S)}
-names=dict((b,a) for a,b in re.findall(r'"ROUTE_NAME": "(.*?)",\s*"ROUTE_NUM": "(\d+)"',open(M+'transitRoutes.ts').read()))
-sch=json.load(open(M+'gtfsSchedule.json'))
-routes={}
-for r in sorted(seq,key=int):
-    routes[r]={'name':col.get(r,(names.get(r,''),''))[0].replace('\\/','/'),'colour':col.get(r,('','#888888'))[1],'dirs':{k:{'path':enc(rdp([tuple(q) for q in shp[r][k]],.00004)),'stops':seq[r][k]} for k in seq[r]}}
-json.dump({'start':sch['start'],'end':sch['end'],'exceptions':{e['date']:e['service'] for e in sch['exceptions']},'stops':{k:v+[sorted(sr[k],key=int)] for k,v in stops.items() if k in sr},'routes':routes},open(out+'/network.json','w'),separators=(',',':'))
-json.dump({r:json.load(open(f'{R}public/timetables/{r}.json'))['directions'] for r in seq if os.path.exists(f'{R}public/timetables/{r}.json')},open(out+'/timetable.json','w'),separators=(',',':'))
 g=json.load(open(R+'data/walk-graph.json')); N=g['nodes']
 def pt(i): return (N[2*i]/1e5,N[2*i+1]/1e5)
 def strokes(edges,minlen):
@@ -57,4 +46,4 @@ def strokes(edges,minlen):
 maj=strokes([e for e in g['edges'] if e[3] in(130,200,300)],60)
 mino=strokes([e for e in g['edges'] if e[3]==100],170)
 json.dump({'major':[enc(rdp(p,.00005)) for p in maj],'minor':[enc(rdp(p,.00007)) for p in mino]},open(out+'/streets.json','w'),separators=(',',':'))
-print(len(stops),'stops',len(routes),'routes',len(maj),'main streets',len(mino),'streets')
+print(len(maj),'main streets',len(mino),'streets')

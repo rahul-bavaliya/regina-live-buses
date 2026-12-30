@@ -1,0 +1,18 @@
+name: Update timetables
+on:
+  schedule: [{ cron: '20 9 * * *' }]        # 3:20 am in Regina, every day
+  workflow_dispatch:
+  push: { branches: [main], paths: ['scripts/build-city.mjs', '.github/workflows/timetable.yml'] }
+permissions: { contents: write }
+concurrency: timetables
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/build-city.mjs regina
+      - run: node --test "test/*.test.mjs"
+      - name: Save when the timetable itself changed or the stored days run low
+        run: node scripts/save-if-changed.mjs

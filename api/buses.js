@@ -1,18 +1,15 @@
-// Live bus positions from TransitLive, trimmed for the map. Cached for 3 seconds so many riders share one upstream request.
-const BASE = process.env.TRANSIT_BASE || 'https://transitlive.com';
+// Live bus positions: /api/buses?city=regina
+const { city, send } = require('./_feeds.js');
+const last = {};                                      // the latest good answer, used for short gaps in the feed
 
 module.exports = async (req, res) => {
+  const c = city(req.query.city); if (!c) return send(res, 404, { error: 'Unknown city' });
   try {
-    const r = await fetch(`${BASE}/json/buses.js?t=${Date.now()}`, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) throw new Error('upstream ' + r.status);
-    const buses = (await r.json()).map(({ properties: p, geometry: g }) => ({
-      b: +p.b, dir: +p.dir, r: String(p.r), line: String(p.line), offset: +p.offset, speed: +p.speed,
-      lng: +g.coordinates[0], lat: +g.coordinates[1]
-    })).filter(b => Number.isFinite(b.lat) && Number.isFinite(b.lng));
-    res.setHeader('Cache-Control', 'public, s-maxage=3, stale-while-revalidate=10');
-    res.status(200).json({ at: Date.now(), buses });
+    last[c.id] = { at: Date.now(), buses: await c.buses() };
+    send(res, 200, { ...last[c.id], age: 0 }, 'public, max-age=0, s-maxage=3, stale-while-revalidate=5');
   } catch (e) {
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(502).json({ error: 'TransitLive did not answer' });
+    console.error('buses', c.id, e.message);
+    const old = last[c.id], age = old ? Math.round((Date.now() - old.at) / 1000) : Infinity;
+    if (age <= 60) send(res, 200, { ...old, age }); else send(res, 502, { error: 'The live feed did not answer' });
   }
 };
