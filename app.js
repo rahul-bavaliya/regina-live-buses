@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const getJSON = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); };
-const { dist, turn, decode, project, along, hhmm } = Core;
+const { dist, turn, decode, project, along, glide, hhmm } = Core;
 const POLL = 5000, still = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const phone = () => innerWidth <= 760;
 
@@ -171,11 +171,11 @@ function take(list) {
         b.mk = new maplibregl.Marker({ element: el, anchor: 'center', offset: [0, wasNear ? -34 : 0] }).setLngLat([n.lng, n.lat]).addTo(map);
       }
     }
-    const was = b.run && b.track ? { k: b.track.k, m: b.at } : null, jump = dist([b.x, b.y], [n.lng, n.lat]) > 900;
+    const was = b.run && b.track ? { k: b.track.k, m: b.goal ?? b.at } : null, jump = dist([b.x, b.y], [n.lng, n.lat]) > 900;
     Object.assign(b, n, { fx: jump ? n.lng : b.x, fy: jump ? n.lat : b.y, fh: b.h, t0: t }); if (jump) b.trail = [];
     if (mode === 'live' || !b.track) locate(b);
     if (mode === 'live') {                            // glide along the street between two reports, not in a straight line across blocks
-      const T = b.track, same = T && was && was.k === T.k && T.m > was.m - 60 && T.m < was.m + 700; b.run = T && T.off < 45 ? { m0: same ? was.m : T.m, m1: same ? Math.max(was.m, T.m) : T.m } : null; b.at = b.run?.m0;
+      const T = b.track, same = T && was && was.k === T.k && T.m > was.m - 60 && T.m < was.m + 700; b.run = T && T.off < 45 ? { m0: same ? was.m : T.m, m1: same ? Math.max(was.m, T.m) : T.m } : null; if (!same) b.at = b.run?.m0; b.goal = b.run?.m0;
     }
     paint(b);
   }
@@ -193,17 +193,19 @@ const repaint = () => buses.forEach(paint);
 // Replay: carry each recorded bus on along its real route, pausing at stops, turning back at the end.
 function drive(b, dt) {
   if (!b.track) return; const d = R[b.r].dirs[b.track.k], end = d.cum.at(-1);
-  if (b.hold > 0) { b.hold -= dt; b.speed = 0; return; }
+  if (b.hold > 0) { b.hold -= dt; b.speed = 0; b.v = 0; return; }
   const next = d.at.find(m => m > b.track.m + 4) ?? end, gap = next - b.track.m;
-  const v = Math.max(2.5, Math.min(11.5, 2.5 + gap / 14)); b.track.m += Math.min(v * dt, gap); b.speed = Math.round(v * 3.6);
+  const bend = Math.max(...[2, 12, 24].map(q => Math.abs(turn(along(d, b.track.m + q - 14).h, along(d, b.track.m + q).h)))), want = Math.min(bend > 35 ? 5 : 11.5, Math.max(2.5, 2.5 + gap / 14));   // slow for corners
+  const v = b.v = (b.v || 0) + Math.max(-2.6 * dt, Math.min(1.3 * dt, want - (b.v || 0))); b.track.m += Math.min(v * dt, gap); b.speed = Math.round(v * 3.6);
   if (gap <= v * dt + 4 && ((b.b * 7 + Math.round(next)) % 3 === 0)) b.hold = 9;
   if (b.track.m >= end - 5) {
     const other = R[b.r].dirs[1 - b.track.k] ? String(1 - b.track.k) : b.track.k, q = R[b.r].dirs[other], p = along(d, end).p;
     if (dist(p, q.path[0]) < 500) { b.track = { k: other, m: 0 }; b.line = R[b.r].heads[other] || b.line; }
     b.hold = 90;
   }
-  const a = along(d, b.track.m); b.x = a.p[0]; b.y = a.p[1]; b.h += turn(b.h, a.h) * Math.min(1, dt * 3); b.lng = b.x; b.lat = b.y; b.dir = b.h;
+  steer(b, d, b.track.m, dt); b.lng = b.x; b.lat = b.y; b.dir = b.h;
 }
+function steer(b, d, m, dt) { const a = glide(d, m); [b.x, b.y] = a.p; b.h += turn(b.h, a.h) * (1 - Math.exp(-dt * 9)); b.wheel = a.steer; }
 let last = performance.now(), drawn = 0, wasNear = null;
 function frame(t) {
   requestAnimationFrame(frame); const dt = Math.min(1, (t - last) / 1000); last = t;
@@ -212,24 +214,23 @@ function frame(t) {
     if (mode === 'replay') drive(b, dt);
     else {
       const k = still ? 1 : Math.min(1, (t - b.t0) / (POLL * 1.1));
-      if (b.run) { b.at = b.run.m0 + (b.run.m1 - b.run.m0) * k; const a = along(R[b.r].dirs[b.track.k], b.at); [b.x, b.y] = a.p; b.h += turn(b.h, a.h) * Math.min(1, dt * 3); }
-      else { b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h = b.fh + turn(b.fh, b.dir) * Math.min(1, k * 2); }
+      if (b.run) { b.goal = b.run.m0 + (b.run.m1 - b.run.m0) * k; b.at = still ? b.goal : b.at + (b.goal - b.at) * (1 - Math.exp(-dt * .9)); steer(b, R[b.r].dirs[b.track.k], b.at, dt); }   // eases off and pulls away instead of changing speed at once
+      else { b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h += turn(b.h, b.dir) * (still ? 1 : 1 - Math.exp(-dt * 1.1)); b.wheel = 0; }
     }
-    if (b.run || (mode === 'replay' && b.track)) { const a = b.h * Math.PI / 180; b.x += Math.cos(a) * 2.6 / KX; b.y -= Math.sin(a) * 2.6 / KY; }   // keep right
     if (!b.mk) continue;
     b.mk.setLngLat([b.x, b.y]);
     if (slow) { const up = wasNear ? -34 : 0; if (b.up !== up) { b.up = up; b.mk.setOffset([0, up]); } const e = b.trail.at(-1); if (!e || dist(e, [b.x, b.y]) > 18) { b.trail.push([b.x, b.y]); if (b.trail.length > 19) b.trail.shift(); } b.el.style.setProperty('--h', (b.h - brg) + 'deg'); b.el.classList.toggle('still', b.speed < 3); }
   }
   if (map && slow) { drawn = t; draw(); }
   if (map && wasNear) models();
-  if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b); else map.jumpTo({ center: [b.x, b.y] }); }
+  if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b, dt); else map.jumpTo({ center: [b.x, b.y] }); }
   else if (map && wasNear && slow) map.triggerRepaint();
 }
 // Hand the 3D layer the buses near the view. Seen from above they are enlarged; on a ride they are life size.
 function models() {
   model.rich = !!ride || map.getZoom() > 17; const c = map.getCenter(), at = ride ? [buses.get(sel.bus)?.x ?? c.lng, buses.get(sel.bus)?.y ?? c.lat] : [c.lng, c.lat], k = ride ? 1 : Math.max(1, 4 * mpp()), out = []; model.cabin = null; model.stops = [];
   for (const b of buses.values()) {
-    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, k, id: b.b, r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
+    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, wheel: b.wheel || 0, k, id: b.b, r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
     if (ride === 'inside' && b.b === sel?.bus) model.cabin = thing; else out.push(thing);
   }
   model.focus = at; model.buses = out; const b = ride && buses.get(sel?.bus); if (model.cabin) { const n = ahead(b)[0]; model.cabin.next = n ? S[n.stop][0].replace(/\s*\([NSEW]B\)$/, '').replace(' @ ', ' / ') : b.line; }
@@ -238,12 +239,13 @@ function models() {
 const mpp = () => 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** map.getZoom();
 
 /* ---------- riding along: three cameras tied to one bus ---------- */
-let look = 0;
+let look = 0, cam = null, camBus = null;
 const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard'];
-function aim(b) {
+function aim(b, dt = 0) {
+  if (camBus !== b.b || cam == null) { cam = b.h; camBus = b.b; } cam += turn(cam, b.h) * (still ? 1 : 1 - Math.exp(-dt * (ride === 'inside' ? 4 : 1.5)));   // the camera swings round a little after the bus
   const move = (p, deg, m) => { const a = deg * Math.PI / 180; return [p[0] + Math.sin(a) * m / KX, p[1] + Math.cos(a) * m / KY]; }, at = [b.x, b.y]; let eye, way, up, far;
-  if (ride === 'inside') { way = b.h + look; eye = move(move(at, b.h, 1.35), b.h + 90, .12); up = 2.05; far = 30; }
-  else { const front = ride === 'front', away = front ? (phone() ? 21 : 15) : 24, mid = front ? 1.5 : 2.4; way = b.h + look + (front ? 197 : 0); up = front ? 2.9 : 9; eye = move(at, way + 180, away); far = away * up / (up - mid); }
+  if (ride === 'inside') { way = cam + look; eye = move(move(at, b.h, 1.35), b.h + 90, .12); up = 2.05; far = 30; }
+  else { const front = ride === 'front', away = front ? (phone() ? 21 : 15) : 24, mid = front ? 1.5 : 2.4; way = cam + look + (front ? 197 : 0); up = front ? 2.9 : 9; eye = move(at, way + 180, away); far = away * up / (up - mid); }
   map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(...eye), up, new maplibregl.LngLat(...move(eye, way, far)), 0));
 }
 // On a ride the map swaps its night colours for real ones: asphalt, dry grass and the sky as it is at this hour.
@@ -264,7 +266,7 @@ function world() {
   for (const id of ['lane', 'asphalt']) map.setLayoutProperty(id, 'visibility', satellite ? 'none' : 'visible');
 }
 function setRide(view) {
-  const was = ride; ride = view || false; look = 0; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
+  const was = ride; ride = view || false; look = 0; if (!was) cam = null; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
   document.querySelectorAll('#hud [data-ride]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ride === ride));
   if (map && !was !== !ride) {
     HANDLERS.forEach(h => map[h][ride ? 'disable' : 'enable']()); map.stop();

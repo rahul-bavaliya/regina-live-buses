@@ -24,9 +24,20 @@
     return best;
   }
   function along(d, m) {
-    const n = d.cum.length; m = Math.max(0, Math.min(d.cum[n - 1], m)); let i = 1; while (i < n - 1 && d.cum[i] < m) i++;
+    const n = d.cum.length; m = Math.max(0, Math.min(d.cum[n - 1], m)); let i = 1, hi = n - 1; while (i < hi) { const c = (i + hi) >> 1; if (d.cum[c] < m) i = c + 1; else hi = c; }
     const a = d.path[i - 1], b = d.path[i], t = (m - d.cum[i - 1]) / (d.cum[i] - d.cum[i - 1] || 1);
     return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h: bearing(a, b) };
+  }
+
+  // Where a bus really drives: in the right-hand lane, rounding each corner in a curve. Its two axles follow that curve, so the body swings round between them.
+  const SWEEP = 15, PULL = Array.from({ length: 13 }, (_, i) => { const u = (i - 6) / 7; return [u * SWEEP, (1 + Math.cos(u * Math.PI)) / 14]; });
+  function lane(d, m, aside) {
+    let x = 0, y = 0, sum = 0; for (const [off, w] of PULL) { const a = along(d, m + off), r = a.h * RAD; x += w * (a.p[0] + Math.cos(r) * aside / (111320 * Math.cos(a.p[1] * RAD))); y += w * (a.p[1] - Math.sin(r) * aside / 111200); sum += w; }
+    return [x / sum, y / sum];
+  }
+  function glide(d, m, aside = 2.6) {
+    const back = lane(d, m - 3, aside), front = lane(d, m + 3.1, aside), ahead = lane(d, m + 4.6, aside), h = dist(back, front) > .4 ? bearing(back, front) : along(d, m).h;
+    return { p: [(back[0] + front[0]) / 2, (back[1] + front[1]) / 2], h, steer: Math.max(-38, Math.min(38, turn(h, bearing(front, ahead)))) };
   }
 
   // Local service day: minutes since midnight, running past 1440 until 3 am, and which timetable applies.
@@ -78,5 +89,5 @@
     while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
     return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
   }
-  return { dist, bearing, turn, encode, decode, measure, project, along, clock, serviceOn, hhmm, readTimes, merge, ahead, lift };
+  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift };
 });

@@ -7,6 +7,10 @@ test('a bus is matched to the side of the street it is driving on', () => {
   const d = line([[-104.62, 50.45], [-104.60, 50.45], [-104.60, 50.4501], [-104.62, 50.4501]]), end = d.cum.at(-1);
   assert.ok(C.project(d, [-104.61, 50.45005], 90).m < end / 2); assert.ok(C.project(d, [-104.61, 50.45005], 270).m > end / 2);
 });
+test('a bus rounds a sharp corner gradually', () => {
+  const d = line([[-104.62, 50.45], [-104.61, 50.45], [-104.61, 50.46]]), at = d.cum[1]; let h = C.glide(d, at - 40).h, most = 0; assert.ok(Math.abs(h - 90) < 1);
+  for (let m = at - 39.5; m <= at + 40; m += .5) { const g = C.glide(d, m).h, step = Math.abs(C.turn(h, g)); most = Math.max(most, step); h = g; } assert.ok(Math.abs(C.turn(0, h)) < 1); assert.ok(most < 4, `turned ${most} degrees in half a metre`);
+});
 test('after midnight still counts as the evening before', () => {
   const c = C.clock(Date.parse('2026-12-30T06:30:00Z'), 'America/Regina', { '2026-12-29': 'a', '2026-12-30': 'b' }); assert.equal(c.service, 'a'); assert.equal(Math.round(c.min), 1470);
 });
