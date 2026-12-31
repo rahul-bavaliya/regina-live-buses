@@ -232,8 +232,8 @@ function take(list) {
         b.mk = new maplibregl.Marker({ element: el, anchor: 'center', offset: [0, wasNear ? -34 : 0] }).setLngLat([n.lng, n.lat]).addTo(map);
       }
     }
-    const was = b.run && b.track ? { k: b.track.k, m: b.goal ?? b.at } : null, jump = dist([b.x, b.y], [n.lng, n.lat]) > 900;
-    Object.assign(b, n, { fx: jump ? n.lng : b.x, fy: jump ? n.lat : b.y, fh: b.h, t0: t }); if (jump) b.trail = [];
+    const was = b.run && b.track ? { k: b.track.k, m: b.goal ?? b.at } : null, rx = b.rx ?? b.x, ry = b.ry ?? b.y, jump = dist([rx, ry], [n.lng, n.lat]) > 900;
+    Object.assign(b, n, { fx: jump ? n.lng : rx, fy: jump ? n.lat : ry, fh: b.h, t0: t }); if (jump) b.trail = [];
     if (mode === 'live' || !b.track) locate(b);
     if (mode === 'live') {                            // glide along the street between two reports, not in a straight line across blocks
       const T = b.track, same = T && was && was.k === T.k && T.m > was.m - 60 && T.m < was.m + 700; b.run = T && T.off < 45 ? { m0: same ? was.m : T.m, m1: same ? Math.max(was.m, T.m) : T.m } : null; if (!same) b.at = b.run?.m0; b.goal = b.run?.m0;
@@ -257,7 +257,7 @@ function drive(b, dt) {
   if (b.hold > 0) { b.hold -= dt; b.speed = 0; b.v = 0; return; }
   const next = d.at.find(m => m > b.track.m + 4) ?? end, gap = next - b.track.m;
   const bend = Math.max(...[2, 12, 24].map(q => Math.abs(turn(along(d, b.track.m + q - 14).h, along(d, b.track.m + q).h)))), want = Math.min(bend > 35 ? 5 : 11.5, Math.max(2.5, 2.5 + gap / 14));   // slow for corners
-  const v = b.v = (b.v || 0) + Math.max(-2.6 * dt, Math.min(1.3 * dt, want - (b.v || 0))); b.track.m += Math.min(v * dt, gap); b.speed = Math.round(v * 3.6);
+  const v = b.v = (b.v || 0) + Math.max(-2.6 * dt, Math.min(1.3 * dt, want - (b.v || 0))); b.moved = true; b.track.m += Math.min(v * dt, gap); b.speed = Math.round(v * 3.6);
   if (gap <= v * dt + 4 && ((b.b * 7 + Math.round(next)) % 3 === 0)) b.hold = 9;
   if (b.track.m >= end - 5) {
     const other = R[b.r].dirs[1 - b.track.k] ? String(1 - b.track.k) : b.track.k, q = R[b.r].dirs[other], p = along(d, end).p;
@@ -277,17 +277,19 @@ function step(t) {
   const dt = Math.min(1, (t - last) / 1000); last = t;
   const slow = t - drawn > (still ? 1000 : 90), brg = map ? map.getBearing() : 0;
   for (const b of buses.values()) {
+    if (b.rx != null) { b.x = b.rx; b.y = b.ry; }                     // the reported place, before making room for others
     if (mode === 'replay') drive(b, dt);
     else {
       const k = still ? 1 : Math.min(1, (t - b.t0) / (POLL * 1.1));
       if (b.run) { b.goal = b.run.m0 + (b.run.m1 - b.run.m0) * k; b.at = still ? b.goal : b.at + (b.goal - b.at) * (1 - Math.exp(-dt * .9)); steer(b, R[b.r].dirs[b.track.k], b.at, dt); }   // eases off and pulls away instead of changing speed at once
-      else { b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h += turn(b.h, b.dir) * (still ? 1 : 1 - Math.exp(-dt * 1.1)); b.wheel = 0; }
+      else { b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h += turn(b.h, b.park ?? b.dir) * (still ? 1 : 1 - Math.exp(-dt * 1.1)); b.wheel = 0; }
     }
+    b.rx = b.x; b.ry = b.y; const ease = still ? 1 : 1 - Math.exp(-dt * 2.2); b.ox = (b.ox || 0) + ((b.tx || 0) - (b.ox || 0)) * ease; b.oy = (b.oy || 0) + ((b.ty || 0) - (b.oy || 0)) * ease; b.kk = (b.kk || 1) + ((b.tk || 1) - (b.kk || 1)) * ease; b.x += b.ox; b.y += b.oy;
     if (!b.mk) continue;
     b.mk.setLngLat([b.x, b.y]);
-    if (slow) { const up = wasNear ? -34 : 0; if (b.up !== up) { b.up = up; b.mk.setOffset([0, up]); } const e = b.trail.at(-1); if (!e || dist(e, [b.x, b.y]) > 18) { b.trail.push([b.x, b.y]); if (b.trail.length > 19) b.trail.shift(); } b.el.style.setProperty('--h', (b.h - brg) + 'deg'); b.el.classList.toggle('still', b.speed < 3); }
+    if (slow) { const e = b.trail.at(-1); if (!e || dist(e, [b.x, b.y]) > 18) { b.trail.push([b.x, b.y]); if (b.trail.length > 19) b.trail.shift(); } b.el.style.setProperty('--h', (b.h - brg) + 'deg'); b.el.classList.toggle('still', b.speed < 3); }
   }
-  if (map && slow) { drawn = t; draw(); }
+  if (map && slow) { drawn = t; makeRoom(); draw(); labels(); }
   if (map && wasNear) models();
   if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !phone() || !target()) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b, dt); else map.jumpTo({ center: [b.x, b.y] }); }
   else if (map && wasNear && slow) map.triggerRepaint();
@@ -296,11 +298,34 @@ function step(t) {
 function models() {
   model.rich = !!ride || map.getZoom() > 17; const c = map.getCenter(), at = ride ? [buses.get(sel.bus)?.x ?? c.lng, buses.get(sel.bus)?.y ?? c.lat] : [c.lng, c.lat], k = ride ? 1 : Math.max(1, 4 * mpp()), out = []; model.cabin = null; model.stops = [];
   for (const b of buses.values()) {
-    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, wheel: b.wheel || 0, k, id: b.b, r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
+    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, wheel: b.wheel || 0, k: ride ? 1 : Math.min(k, b.kk || k), id: b.b, r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
     if (ride === 'inside' && b.b === sel?.bus) model.cabin = thing; else out.push(thing);
   }
   model.focus = at; model.buses = out; const b = ride && buses.get(sel?.bus); if (model.cabin) { const n = ahead(b)[0]; model.cabin.next = n ? S[n.stop][0].replace(/\s*\([NSEW]B\)$/, '').replace(' @ ', ' / ') : b.line; }
   if (b?.track) { const d = R[b.r].dirs[b.track.k], m = b.at ?? b.track.m; d.stops.forEach((id, i) => { if (d.at[i] > m - 60 && d.at[i] < m + 700) { const h = along(d, d.at[i]).h; model.stops.push({ lng: S[id][2], lat: S[id][1], h, c: '#ffffff' }); } }); }
+}
+// Buses at the same spot line up one behind another; a moving bus pulls out round a parked one.
+function makeRoom() {
+  const all = [...buses.values()].filter(b => !b.dim || ride), k = ride ? 1 : Math.max(1, 4 * mpp()), X0 = city.home.center[0], Y0 = city.home.center[1];
+  const it = all.map(b => ({ id: b.b, x: (b.rx - X0) * KX, y: (b.ry - Y0) * KY, h: b.h, parked: b.speed < 5, k: 1 }));
+  // In a yard, buses out of service all face the same way, so their line is tidy.
+  const idle = it.map((a, i) => [a, all[i]]).filter(([a, b]) => { b.park = null; if (a.parked && !b.track) { a.h = b.dir; return true; } }).sort((p, q) => p[0].id - q[0].id);
+  idle.forEach(([a, b], i) => { const lead = idle.slice(0, i).find(([c]) => Math.hypot(a.x - c.x, a.y - c.y) < 30); if (lead) a.h = b.park = lead[0].h; });
+  it.forEach((a, i) => { let near = 1e9, n = 0; for (const c of it) if (c !== a) { const m = Math.hypot(a.x - c.x, a.y - c.y); near = Math.min(near, m); if (m < 60) n++; } a.k = Math.max(Math.min(k, Math.max(1, 9 / (n + 2))), Math.min(k, near / 14)); all[i].tk = a.k; });   // a crowd is drawn smaller, so it fits
+  const place = (i, s) => { const b = all[i], a = it[i]; if (b.track && (b.run || mode === 'replay' && b.moved)) { const g = glide(R[b.r].dirs[b.track.k], Math.max(0, (b.at ?? b.track.m) + s)); return { x: (g.p[0] - X0) * KX, y: (g.p[1] - Y0) * KY, h: g.h }; } const r = a.h * Math.PI / 180; return { x: a.x + Math.sin(r) * s, y: a.y + Math.cos(r) * s, h: a.h }; };
+  const S = Core.queue(it, place), done = S.map((s, i) => s ? place(i, s) : it[i]);
+  all.forEach((b, i) => {
+    let { x, y } = done[i]; const a = it[i];
+    if (!a.parked) { const r = a.h * Math.PI / 180, blocked = done.some((p, j) => { if (!it[j].parked || Math.abs(turn(p.h, a.h)) > 50) return false; const dx = p.x - x, dy = p.y - y, on = dx * Math.sin(r) + dy * Math.cos(r), side = dx * Math.cos(r) - dy * Math.sin(r), q = Math.max(a.k, it[j].k); return on > -14 * q && on < 24 * q && Math.abs(side) < 2.8 * q; }); if (blocked) { const w = 3.2 * Math.min(a.k, 3); x -= Math.cos(r) * w; y += Math.sin(r) * w; } }
+    b.tx = (x - a.x) / KX; b.ty = (y - a.y) / KY;
+  });
+}
+// Number labels never cover each other: they slide apart on screen.
+function labels() {
+  if (ride) return; const up = wasNear ? -34 : 0, W = innerWidth, H = innerHeight, list = [], size = wasNear ? [41, 36] : [32, 28];
+  for (const b of buses.values()) { if (!b.mk) continue; if (b.dim) { if (b.up !== up) { b.up = up; b.lx = b.ly = 0; b.mk.setOffset([0, up]); } continue; } const p = map.project([b.x, b.y]); if (p.x > -60 && p.x < W + 60 && p.y > -60 && p.y < H + 60) list.push({ b, x: p.x, y: p.y + up, w: size[0] + (String(b.r).length > 2 ? 10 : 0), h: size[1] }); }
+  if (pin) { const p = map.project(pin.getLngLat()); list.push({ x: p.x, y: p.y - 38, w: 84, h: 44, fixed: true }); }
+  const O = Core.nudge(list, wasNear ? 130 : 34); list.forEach(({ b }, i) => { if (!b) return; const e = still ? 1 : .35; b.lx = (b.lx || 0) + (O[i][0] - (b.lx || 0)) * e; b.ly = (b.ly || 0) + (O[i][1] - (b.ly || 0)) * e; b.up = null; b.mk.setOffset([Math.round(b.lx), Math.round(up + b.ly)]); });
 }
 const mpp = () => 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** map.getZoom();
 

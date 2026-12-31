@@ -41,3 +41,12 @@ test('reads shops out of a map tile', () => {
   const got = C.tilePoints(Buffer.from('Gi4KBXdhdGVyEhESAgAAGAMiCQkAABISAAASDxoFY2xhc3MiBgoEbGFrZSiAIHgCGm0KA3BvaRIREgYAAAEBAgIYASIFCYAggBASDRIEAAMBBBgBIgMJJ2QaBG5hbWUaBWNsYXNzGgRyYW5rIgoKCENhZsOpIMOJIgYKBGNhZmUiAyCsAiILCglOZXh0IGRvb3IiBgoEc2hvcCiAIHgC', 'base64'), 'poi', 14, 3431, 5525); assert.equal(got.length, 1);
   assert.equal(got[0].name, 'Café É'); assert.equal(got[0].rank, 300); assert.ok(Math.abs(got[0].lng - (3431.5 / 16384 * 360 - 180)) < 1e-9); assert.ok(got[0].lat > 50.4 && got[0].lat < 50.6);
 });
+const ahead = (items, i, s) => ({ x: items[i].x + Math.sin(items[i].h * Math.PI / 180) * s, y: items[i].y + Math.cos(items[i].h * Math.PI / 180) * s, h: items[i].h });
+test('buses parked on one spot line up in order', () => {
+  const items = [[1, 0], [2, 0], [3, 5], [4, -4], [5, 60]].map(([id, y]) => ({ id, x: id % 2, y, h: 0, k: 1, parked: true })), S = C.queue(items, (i, s) => ahead(items, i, s)), y = items.map((a, i) => a.y + S[i]);
+  assert.equal(S[4], 0); assert.equal(S[2], 0); const sorted = [...y].sort((a, b) => b - a); for (let i = 1; i < 5; i++) assert.ok(sorted[i - 1] - sorted[i] > 13, sorted.join()); assert.ok(y[3] < y[0] && y[3] < y[1]);
+});
+test('buses on opposite sides of a street stay where they are', () => { const items = [{ id: 1, x: 0, y: 0, h: 0, k: 1, parked: true }, { id: 2, x: -5.2, y: 1, h: 180, k: 1, parked: true }]; assert.deepEqual(C.queue(items, (i, s) => ahead(items, i, s)), [0, 0]); });
+test('labels never cover each other', () => {
+  const L = Array.from({ length: 9 }, (_, i) => ({ x: 100 + i, y: 100 + i % 3, w: 40, h: 34 })), O = C.nudge(L, 140); for (let i = 0; i < 9; i++) for (let j = i + 1; j < 9; j++) assert.ok(Math.abs(L[i].x + O[i][0] - L[j].x - O[j][0]) > 37 || Math.abs(L[i].y + O[i][1] - L[j].y - O[j][1]) > 31);
+});

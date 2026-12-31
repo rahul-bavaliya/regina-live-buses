@@ -80,6 +80,39 @@
     return out;
   }
 
+  // Buses reported at the same spot stand one behind another, in the order they really are. Each item is { id, x, y, h, k, parked } in metres, k its drawn size;
+  // at(i, shift) gives an item's place after moving that many metres along its own way. Returns each item's shift.
+  function queue(items, at) {
+    const P = items.map(a => ({ x: a.x, y: a.y, h: a.h })), S = items.map(() => 0), far = items.map(a => a.k * 14), pairs = [];
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (items[i].parked === items[j].parked && Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < (far[i] + far[j]) * 4) {
+      const r = P[i].h * RAD, on = (P[j].x - P[i].x) * Math.sin(r) + (P[j].y - P[i].y) * Math.cos(r), byId = items[i].id < items[j].id, last = Math.abs(turn(P[i].h, P[j].h)) < 60 && Math.abs(on) >= 2 ? (on < 0 ? j : i) : byId ? j : i; pairs.push([i, j, last]);   // the one further back gives way; a level pair goes by bus number
+    }
+    for (let round = 0, moved = true; moved && round < 40; round++) {
+      moved = false;
+      for (const [i, j, back] of pairs) {
+        const k = Math.max(items[i].k, items[j].k), len = 13.6 * k, bend = Math.abs(turn(P[i].h, P[j].h)), dx = P[j].x - P[i].x, dy = P[j].y - P[i].y, r = P[i].h * RAD, on = dx * Math.sin(r) + dy * Math.cos(r), side = Math.abs(dx * Math.cos(r) - dy * Math.sin(r)), wide = bend > 120 ? Math.min(3 * k, 4.5) : 3 * k;
+        const lead = back === j ? -on : on, need = bend < 60 ? (side < wide && lead > -len ? len - lead : 0) : bend > 120 ? (side < wide ? len - Math.abs(on) : 0) : (len + wide) / 2 - Math.hypot(dx, dy); if (need < .3) continue;
+        const o = back === i ? j : i;
+        const q = P[back].h * RAD, ahead = (P[back].x - P[o].x) * Math.sin(q) + (P[back].y - P[o].y) * Math.cos(q); S[back] += (bend >= 60 && ahead > 0 ? 1 : -1) * need; P[back] = at(back, S[back]); moved = true;
+      }
+    }
+    return S;
+  }
+  // Pushes labels apart on screen until none covers another. Items are { x, y, w, h, fixed }; returns how far each moved, at most `most`.
+  function nudge(items, most) {
+    const O = items.map(() => [0, 0]);
+    for (let round = 0, moved = true; moved && round < 24; round++) {
+      moved = false;
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+        const a = items[i], b = items[j], dx = b.x + O[j][0] - a.x - O[i][0], dy = b.y + O[j][1] - a.y - O[i][1], ox = (a.w + b.w) / 2 - Math.abs(dx), oy = (a.h + b.h) / 2 - Math.abs(dy); if (ox < .5 || oy < .5 || a.fixed && b.fixed) continue;
+        // Labels keep the order their buses are in, so a queue reads front to back.
+        const sx = (b.x - a.x || 1) < 0 ? -1 : 1, sy = (b.y - a.y || 1) < 0 ? -1 : 1, px = (a.w + b.w) / 2 - sx * dx, py = (a.h + b.h) / 2 - sy * dy, n = px < py ? 0 : 1, way = n ? sy : sx, by = Math.min(px, py) + .5, share = a.fixed ? 0 : b.fixed ? 1 : .5; O[i][n] -= way * by * share; O[j][n] += way * by * (1 - share); moved = true;
+      }
+      for (const o of O) { const l = Math.hypot(...o); if (l > most) { o[0] *= most / l; o[1] *= most / l; } }
+    }
+    return O;
+  }
+
   // Reads the named points in one layer of a vector map tile: [{ lng, lat, name, class, … }].
   function tilePoints(buf, layer, z, tx, ty) {
     const B = new Uint8Array(buf), out = [], text = (a, b) => new TextDecoder().decode(B.subarray(a, b));
@@ -108,5 +141,5 @@
     while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
     return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
   }
-  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints };
+  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge };
 });
