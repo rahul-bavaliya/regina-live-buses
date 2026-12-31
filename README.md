@@ -44,3 +44,7 @@ TransitLive publishes no terms for its feed and its robots.txt turns crawlers aw
 
 ## Credits
 Contains information licensed under the Open Government Licence – City of Regina. The first copy was prepared by the TransitRegina project. Streets © OpenStreetMap contributors (ODbL); `streets.json` is a derived database under the ODbL. MapLibre GL JS (BSD) is in `vendor/`. Anybody and Instrument Sans (OFL) are in `fonts/`.
+
+## Traffic
+
+Without a key, busy roads are estimated from the buses' own speeds over the last 10 minutes, leaving out buses serving a stop or waiting at the end of a route. With `TOMTOM_KEY` set in Vercel, the map shows TomTom's live traffic instead.

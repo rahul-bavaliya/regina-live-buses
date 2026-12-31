@@ -1,5 +1,5 @@
 // Lets the installed app open quickly, and open at all without a signal. Bus positions are never stored.
-const CACHE = 'regina-buses-v10';
+const CACHE = 'regina-buses-v11';
 const SHELL = ['./', 'boot.js', 'core.js', 'bus3d.js', 'app.js', 'vendor/maplibre-gl.js', 'vendor/three.module.min.js', 'vendor/three.core.min.js', 'vendor/maplibre-gl.css', 'fonts/anybody.woff2', 'fonts/instrument-sans.woff2', 'cities/index.json', 'cities/regina/network.json', 'cities/regina/timetable.json', 'cities/regina/streets.json', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

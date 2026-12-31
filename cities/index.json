@@ -141,6 +141,83 @@
     "none": true,
     "note": "There is no Regina Transit bus service on New Year’s Day."
    }
-  }
+  },
+  "malls": [
+   [
+    "Cornwall Centre",
+    50.45124,
+    -104.61101
+   ],
+   [
+    "Northgate Mall",
+    50.48244,
+    -104.61533
+   ],
+   [
+    "Southland Mall",
+    50.40279,
+    -104.62208
+   ],
+   [
+    "Victoria Square Mall",
+    50.4451,
+    -104.55138
+   ],
+   [
+    "Golden Mile",
+    50.41724,
+    -104.62027
+   ],
+   [
+    "Windsor Park Mall",
+    50.4284,
+    -104.53684
+   ],
+   [
+    "Avonhurst Shopping Centre",
+    50.47003,
+    -104.62075
+   ],
+   [
+    "Rochdale Crossing",
+    50.49508,
+    -104.66591
+   ],
+   [
+    "Kramer Corner",
+    50.41502,
+    -104.59672
+   ],
+   [
+    "University Park Shopping Centre",
+    50.43302,
+    -104.55795
+   ],
+   [
+    "Broadway Shopping Centre",
+    50.43715,
+    -104.5998
+   ],
+   [
+    "Regent Park Shopping Centre",
+    50.47474,
+    -104.63593
+   ],
+   [
+    "River Heights Shopping Centre",
+    50.43531,
+    -104.63045
+   ],
+   [
+    "Centennial Shopping Centre",
+    50.45906,
+    -104.60799
+   ],
+   [
+    "Glencairn Shopping Centre",
+    50.45446,
+    -104.5588
+   ]
+  ]
  }
 ]

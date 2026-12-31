@@ -98,6 +98,15 @@
     }
     return S;
   }
+  // The stop a bus is at, or about to reach: { stop, at, gap }. d is its path, m how far along it is.
+  function approach(d, m, speed, reach = 220) {
+    for (let i = 0; i < d.stops.length; i++) { const gap = d.at[i] - m; if (gap < -28 || gap < 0 && speed >= 10) continue; if (gap > reach) return null; return { stop: d.stops[i], at: gap < 28 && speed < 10, gap: Math.max(0, gap) }; }
+    return null;
+  }
+  // Is a bus's speed a sign of the traffic? Not when it is serving a stop, or waiting at the end of its route.
+  function telling(d, m, speed) { const end = d.cum[d.cum.length - 1]; return m > 120 && m < end - 120 && !(speed < 15 && d.at.some(a => Math.abs(a - m) < 45)); }
+  const pace = (v, n) => v < 12 ? (n > 1 ? 'jam' : 'slow') : v < 24 ? 'slow' : 'clear';
+
   // Pushes labels apart on screen until none covers another. Items are { x, y, w, h, fixed }; returns how far each moved, at most `most`.
   function nudge(items, most) {
     const O = items.map(() => [0, 0]);
@@ -141,5 +150,5 @@
     while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
     return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
   }
-  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge };
+  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge, approach, telling, pace };
 });

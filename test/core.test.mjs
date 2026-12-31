@@ -50,3 +50,9 @@ test('buses on opposite sides of a street stay where they are', () => { const it
 test('labels never cover each other', () => {
   const L = Array.from({ length: 9 }, (_, i) => ({ x: 100 + i, y: 100 + i % 3, w: 40, h: 34 })), O = C.nudge(L, 140); for (let i = 0; i < 9; i++) for (let j = i + 1; j < 9; j++) assert.ok(Math.abs(L[i].x + O[i][0] - L[j].x - O[j][0]) > 37 || Math.abs(L[i].y + O[i][1] - L[j].y - O[j][1]) > 31);
 });
+test('names the stop a bus is reaching, and reads traffic only from open road', () => {
+  const d = { stops: ['a', 'b', 'c'], at: [200, 600, 1000], cum: [0, 2000] };
+  assert.equal(C.approach(d, 300, 30), null); assert.deepEqual(C.approach(d, 450, 30), { stop: 'b', at: false, gap: 150 }); assert.equal(C.approach(d, 610, 0).at, true); assert.equal(C.approach(d, 610, 30, 500).stop, 'c');
+  assert.equal(C.telling(d, 600, 0), false); assert.equal(C.telling(d, 400, 0), true); assert.equal(C.telling(d, 50, 0), false); assert.equal(C.telling(d, 600, 40), true);
+  assert.deepEqual([C.pace(5, 1), C.pace(5, 3), C.pace(18, 3), C.pace(40, 1)], ['slow', 'jam', 'slow', 'clear']);
+});
