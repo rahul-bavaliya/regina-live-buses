@@ -140,6 +140,15 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
 .me{width:20px;height:20px;border-radius:50%;background:var(--sun);border:4px solid var(--snow)}
 
 #card{display:none}
+#fade{position:fixed;inset:0;z-index:3;background:var(--land);opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+ #fade.go{animation:fade .55s ease-out}@keyframes fade{from{opacity:1}}
+ .bus span,.tag{animation:pop .34s cubic-bezier(.2,1.5,.4,1)}@keyframes pop{from{scale:.3;opacity:0}}
+ #nextstop:not([hidden]),#hud:not([hidden]){animation:drop .4s cubic-bezier(.2,.8,.2,1)}@keyframes drop{from{translate:0 24px;opacity:0}}
+ #nextstop.soon{animation:beat .5s ease-out}@keyframes beat{40%{scale:1.05}}
+ .slim #dock{animation:rise .36s cubic-bezier(.2,.8,.2,1)}@keyframes rise{from{translate:0 60%}}
+ button{transition:scale .12s}button:active{scale:.95}
+}
 .tag{pointer-events:none;z-index:2;background:var(--snow);color:var(--ink);border-radius:11px;padding:5px 11px 6px;text-align:center;white-space:nowrap;box-shadow:0 0 0 3px var(--land);line-height:1.2}.tag strong{display:block;font-weight:600;font-size:15px}.tag small{font-size:13px;color:var(--soft)}.tag.here{background:var(--sun)}.tag.here small{color:var(--ink)}
 #nextstop{position:fixed;z-index:4;top:16px;left:calc(50% + 194px);transform:translateX(-50%);max-width:min(560px,calc(100vw - 460px));background:#0d0a05;color:#ffb53d;border-radius:14px;padding:10px 20px 11px;text-align:center}#nextstop small{display:block;font-size:15px;color:#f4e3c2}#nextstop strong{display:block;font:700 24px/1.15 Anybody,sans-serif;font-stretch:108%;overflow-wrap:anywhere}#nextstop.soon{background:var(--sun);color:var(--ink)}#nextstop.soon small{color:var(--ink)}#nextstop[hidden]{display:none}
 #key{position:fixed;left:404px;bottom:16px;z-index:3;display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center;background:var(--snow);border-radius:12px;padding:8px 13px;font-size:14px}#key[hidden],.riding #key{display:none}#key b{font-weight:600}#key span{display:flex;align-items:center;gap:6px}#key i{width:18px;height:5px;border-radius:3px;box-shadow:0 0 0 1px var(--ink)}
@@ -183,6 +192,7 @@ button.row:hover strong{text-decoration:underline;text-decoration-thickness:2px;
   <div id="hud-views"><button data-ride="inside">Inside</button><button data-ride="front">Front</button><button data-ride="behind">Behind</button><button data-ride="leave">Leave</button></div>
   <div id="hud-layers"><button data-layer="sat" aria-pressed="false" hidden>Satellite</button><button data-layer="traffic" aria-pressed="false" hidden>Traffic</button><button data-layer="around" aria-pressed="false">Nearby</button></div>
 </div>
+<div id="fade"></div>
 <div id="nextstop" role="status" hidden></div>
 <div id="key" hidden><b>Traffic</b><span><i style="background:#35d08a"></i>Moving</span><span><i style="background:#ffb22e"></i>Slow</span><span><i style="background:#ff3547"></i>Very slow</span></div>
 <div id="hud-zoom" class="zoom"><button data-zoom=".75" aria-label="Closer" title="Closer"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button data-zoom="1.34" aria-label="Further away" title="Further away"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button></div>
