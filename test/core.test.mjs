@@ -56,3 +56,9 @@ test('names the stop a bus is reaching, and reads traffic only from open road', 
   assert.equal(C.telling(d, 600, 0), false); assert.equal(C.telling(d, 400, 0), true); assert.equal(C.telling(d, 50, 0), false); assert.equal(C.telling(d, 600, 40), true);
   assert.deepEqual([C.pace(5, 1), C.pace(5, 3), C.pace(18, 3), C.pace(40, 1)], ['slow', 'jam', 'slow', 'clear']);
 });
+test('signals the way the bus is about to turn, and at stops', () => {
+  const d = { ...line([[-104.62, 50.45], [-104.61, 50.45], [-104.61, 50.46]]), stops: ['a'], at: [300] }, corner = d.cum[1];
+  assert.equal(C.signal(d, corner - 100, 40), ''); assert.equal(C.signal(d, corner - 30, 40), 'left'); assert.equal(C.signal(d, corner + 30, 40), '');
+  const e = { ...line([[-104.62, 50.45], [-104.61, 50.45], [-104.61, 50.44]]), stops: [], at: [] }; assert.equal(C.signal(e, e.cum[1] - 30, 40), 'right');
+  assert.equal(C.signal(d, 260, 20), 'right'); assert.equal(C.signal(d, 260, 50), ''); assert.equal(C.signal(d, 300, 0), 'both'); assert.equal(C.signal(d, 312, 12), 'left');
+});

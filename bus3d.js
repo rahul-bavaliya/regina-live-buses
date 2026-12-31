@@ -131,9 +131,10 @@ function trim() {
   for (const s of [-1, 1]) {
     const lx = s * .93, ly = noseY(lx, .74);
     for (const [dx, r] of [[-.13, .068], [.03, .068]]) { const x = lx + s * dx, y = noseY(x, .74); add('gloss', new THREE.TorusGeometry(r + .012, .012, 8, 24).rotateX(Math.PI / 2), '#8d9294', x, y + .004, .74); add('white', lamp(r, .035), '#fff6e6', x, y, .74); }
-    { const x = lx + s * .175, y = noseY(x, .74); add('amber', soft(.05, .03, .16, .014), '#ffa21f', x, y, .74, 0, 0, -s * .5); }
+    { const x = lx + s * .175, y = noseY(x, .74); add(s < 0 ? 'amberL' : 'amberR', soft(.05, .03, .16, .014), '#fff', x, y, .74, 0, 0, -s * .5); }
     add('white', bend([-.22, -.1, .05, .18].map(d => { const x = lx + s * d; return V(x, noseY(x, .635) + .006, .635 + Math.max(0, d) * .1); }), .009), '#eef4ff');
-    for (const [z, k, c] of [[1.5, 'red', '#ff1a10'], [1.28, 'red', '#ff1a10'], [1.06, 'amber', '#ff9a1a'], [.85, 'gloss', '#e9ecec']]) { add('gloss', new THREE.TorusGeometry(.085, .01, 8, 22).rotateX(Math.PI / 2), '#2b2e30', s * 1.05, -L - .005, z); add(k, lamp(.078, .025).rotateX(Math.PI), c, s * 1.05, -L + .012, z); }
+    for (const [z, k, c] of [[1.5, 'red', '#ff1a10'], [1.28, 'red', '#ff1a10'], [1.06, s < 0 ? 'amberL' : 'amberR', '#fff'], [.85, 'gloss', '#e9ecec']]) { add('gloss', new THREE.TorusGeometry(.085, .01, 8, 22).rotateX(Math.PI / 2), '#2b2e30', s * 1.05, -L - .005, z); add(k, lamp(.078, .025).rotateX(Math.PI), c, s * 1.05, -L + .012, z); }
+    for (const y of [4.02, -4.2]) add(s < 0 ? 'amberL' : 'amberR', soft(.02, .16, .06, .008), '#fff', s * (W + .006), y, 1.01);            // side repeaters
     // mirrors
     const mx = s * 1.42; add('matte', bend([V(s * 1.12, YF + .12, 2.72), V(s * 1.3, YF + .42, 2.74), V(s * 1.44, YF + .48, 2.6), V(s * 1.45, YF + .47, 2.42)], .024), D); add('matte', soft(.27, .13, .46, .055, 4), D, mx, YF + .46, 2.17, 0, 0, s * .12); add('mirror', soft(.215, .01, .27, .004), '#dfe7ea', mx, YF + .391, 2.24, 0, 0, s * .12); add('mirror', soft(.2, .01, .11, .004), '#dfe7ea', mx, YF + .391, 2.02, .12, 0, s * .12);
     // wipers
@@ -261,7 +262,7 @@ export function build(renderer) {
     far: std({ map: tex.glass, color: '#10161a', roughness: .05, alphaTest: .02, envMapIntensity: 1.1 }),
     lining: std({ map: tex.paint, vertexColors: true, color: '#d3d6d5', roughness: .75, emissive: '#5b5d5c', emissiveIntensity: .35, side: THREE.BackSide, alphaTest: .5, envMap: room, envMapIntensity: .8 }),
     matte: std({ vertexColors: true, roughness: .62, side: THREE.DoubleSide }), gloss: std({ vertexColors: true, roughness: .28 }), steel: std({ vertexColors: true, roughness: .32, metalness: .9 }), alloy: std({ vertexColors: true, roughness: .34, metalness: .85, side: THREE.DoubleSide }), rubber: std({ vertexColors: true, roughness: .92 }), hole: std({ color: '#050505', roughness: 1 }), mirror: std({ vertexColors: true, roughness: .03, metalness: 1 }),
-    white: std({ color: '#dfe6ea', emissive: '#fff1d8', roughness: .15 }), red: new THREE.MeshBasicMaterial({ toneMapped: false }), amber: new THREE.MeshBasicMaterial({ toneMapped: false }), led: new THREE.MeshBasicMaterial({ toneMapped: false }),
+    white: std({ color: '#dfe6ea', emissive: '#fff1d8', roughness: .15 }), red: new THREE.MeshBasicMaterial({ toneMapped: false }), amberL: new THREE.MeshBasicMaterial({ toneMapped: false }), amberR: new THREE.MeshBasicMaterial({ toneMapped: false }), led: new THREE.MeshBasicMaterial({ toneMapped: false }),
     dark: new THREE.MeshBasicMaterial({ map: fade(64, 256, g => { g.filter = 'blur(7px)'; g.fillStyle = '#000'; g.fillRect(14, 18, 36, 220); }), transparent: true, opacity: .62, depthWrite: false }),
     beam: new THREE.MeshBasicMaterial({ map: fade(128, 256, g => { g.scale(1, 2.4); const q = g.createRadialGradient(64, 62, 2, 64, 54, 50); q.addColorStop(0, 'rgba(255,238,205,.7)'); q.addColorStop(.45, 'rgba(255,232,190,.25)'); q.addColorStop(1, 'rgba(255,230,180,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 107); }), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
   };
@@ -276,9 +277,9 @@ export function build(renderer) {
   const posts = Object.entries(P).map(([k, g]) => many(g, M[k], 60)), faces = many(new THREE.PlaneGeometry(.42, .59).rotateX(Math.PI / 2), std({ map: stopFace(), roughness: .35, side: THREE.DoubleSide }), 120, false);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.ShadowMaterial({ opacity: .5, depthWrite: false })); ground.receiveShadow = true; ground.renderOrder = -1; ground.position.z = .02; scene.add(ground);
   const sunLight = new THREE.DirectionalLight('#fff', 3); sunLight.castShadow = true; sunLight.shadow.mapSize.set(2048, 2048); Object.assign(sunLight.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 140 }); sunLight.shadow.bias = -.0004; sunLight.shadow.normalBias = .025; sunLight.shadow.radius = 3; scene.add(sunLight, sunLight.target);
-  // Brake lights glow when a bus slows or waits; its signals flash while it serves a stop.
-  const lamps = [...fine.map(o => [o, true]), ...coarse.map(o => [o, false])].filter(([o]) => o.material === M.red || o.material === M.amber), glow = { red: ['#6d0f0a', '#ff2a1c'], amber: ['#8a4d0c', '#ffb22a'] };
-  const lamp = (b, i, full) => { for (const [o, f] of lamps) if (f === full) { const r = o.material === M.red; o.setColorAt(i, col.set(glow[r ? 'red' : 'amber'][+(r ? !!b.brake : !!b.blink && performance.now() % 760 < 400)])); } };
+  // Brake lights glow when a bus slows or waits; its signals show which way it is turning.
+  const lamps = [...fine.map(o => [o, true]), ...coarse.map(o => [o, false])].filter(([o]) => [M.red, M.amberL, M.amberR].includes(o.material));
+  const lamp = (b, i, full) => { const beat = performance.now() % 720 < 380; for (const [o, f] of lamps) if (f === full) o.setColorAt(i, col.set(o.material === M.red ? (b.brake ? '#ff2a1c' : '#6d0f0a') : beat && (b.signal === 'both' || b.signal === (o.material === M.amberL ? 'left' : 'right')) ? '#ffb62e' : '#7a430a')); };
   const SG = { front: signFront(-.93, .93, 2.54, 2.84, .012), side: flat(1.1, .17, 0, 0), back: flat(.92, .27, 0, 0) }; SG.side.rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(W - .018, 3.32, 2.36); SG.back.rotateX(Math.PI / 2).translate(0, -L - .012, 2.525);
   const plates = [], spare = []; let env = null, when = 0; const spun = new Map(), m = new THREE.Matrix4(), base = new THREE.Matrix4(), t = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), Zup = V(0, 0, 1);
   const pose = (o, b) => o.compose(V(b.x, b.y, 0), q.setFromAxisAngle(Zup, -b.h * Math.PI / 180), V(b.k || 1, b.k || 1, b.k || 1));

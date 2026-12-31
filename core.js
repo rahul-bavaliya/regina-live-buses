@@ -103,6 +103,12 @@
     for (let i = 0; i < d.stops.length; i++) { const gap = d.at[i] - m; if (gap < -28 || gap < 0 && speed >= 10) continue; if (gap > reach) return null; return { stop: d.stops[i], at: gap < 28 && speed < 10, gap: Math.max(0, gap) }; }
     return null;
   }
+  // Which signal a bus should show: 'left', 'right', 'both' (doors open at a stop) or ''. v is its speed in km/h.
+  function signal(d, m, v) {
+    for (let q = 2; q <= 42; q += 4) { const t = turn(along(d, m + q - 12).h, along(d, m + q + 10).h); if (Math.abs(t) > 48) return t > 0 ? 'right' : 'left'; }                     // a real corner, not a road that curves
+    for (const a of d.at) { const gap = a - m; if (Math.abs(gap) < 28 && v < 5) return 'both'; if (gap > 0 && gap < 60 && v < 30) return 'right'; if (gap <= 0 && gap > -25 && v < 28) return 'left'; }   // pulling in, then pulling out
+    return '';
+  }
   // Is a bus's speed a sign of the traffic? Not when it is serving a stop, or waiting at the end of its route.
   function telling(d, m, speed) { const end = d.cum[d.cum.length - 1]; return m > 120 && m < end - 120 && !(speed < 15 && d.at.some(a => Math.abs(a - m) < 45)); }
   const pace = (v, n) => v < 12 ? (n > 1 ? 'jam' : 'slow') : v < 24 ? 'slow' : 'clear';
@@ -150,5 +156,5 @@
     while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
     return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
   }
-  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge, approach, telling, pace };
+  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge, approach, signal, telling, pace };
 });

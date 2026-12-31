@@ -277,7 +277,6 @@ function take(list) {
       }
     }
     const was = b.run && b.track ? { k: b.track.k, m: b.goal ?? b.at } : null, rx = b.rx ?? b.x, ry = b.ry ?? b.y, jump = dist([rx, ry], [n.lng, n.lat]) > 900;
-    b.slowing = n.speed < (b.speed ?? n.speed) - 4;
     Object.assign(b, n, { fx: jump ? n.lng : rx, fy: jump ? n.lat : ry, fh: b.h, t0: t }); if (jump) b.trail = [];
     if (mode === 'live' || !b.track) locate(b);
     if (mode === 'live') {                            // glide along the street between two reports, not in a straight line across blocks
@@ -303,7 +302,7 @@ function drive(b, dt) {
   if (b.hold > 0) { b.hold -= dt; b.speed = 0; b.v = 0; return; }
   const next = d.at.find(m => m > b.track.m + 4) ?? end, gap = next - b.track.m;
   const bend = Math.max(...[2, 12, 24].map(q => Math.abs(turn(along(d, b.track.m + q - 14).h, along(d, b.track.m + q).h)))), want = Math.min(bend > 35 ? 5 : 11.5, Math.max(2.5, 2.5 + gap / 14));   // slow for corners
-  b.v0 = (b.v || 0) - .02; const v = b.v = (b.v || 0) + Math.max(-2.6 * dt, Math.min(1.3 * dt, want - (b.v || 0))); b.moved = true; b.track.m += Math.min(v * dt, gap); b.speed = Math.round(v * 3.6);
+  const v = b.v = (b.v || 0) + Math.max(-2.6 * dt, Math.min(1.3 * dt, want - (b.v || 0))); b.moved = true; b.track.m += Math.min(v * dt, gap); b.speed = Math.round(v * 3.6);
   if (gap <= v * dt + 4 && ((b.b * 7 + Math.round(next)) % 3 === 0)) b.hold = 9;
   if (b.track.m >= end - 5) {
     const other = R[b.r].dirs[1 - b.track.k] ? String(1 - b.track.k) : b.track.k, q = R[b.r].dirs[other], p = along(d, end).p;
@@ -319,7 +318,9 @@ function frame(t) {
   requestAnimationFrame(frame);
   try { step(t); } catch (e) { if (!broken++) console.error('A map frame failed', e); }                       // never the same error sixty times a second
 }
+let playing = false;
 function step(t) {
+  if (playing && t - last < 500) return;             // the map rests while someone plays
   const dt = Math.min(1, (t - last) / 1000); last = t;
   const slow = t - drawn > (still ? 1000 : 90), brg = map ? map.getBearing() : 0;
   for (const b of buses.values()) {
@@ -330,12 +331,15 @@ function step(t) {
       if (b.run) { b.goal = b.run.m0 + (b.run.m1 - b.run.m0) * k; b.at = still ? b.goal : b.at + (b.goal - b.at) * (1 - Math.exp(-dt * .9)); steer(b, R[b.r].dirs[b.track.k], b.at, dt); }   // eases off and pulls away instead of changing speed at once
       else { b.x = b.fx + (b.lng - b.fx) * k; b.y = b.fy + (b.lat - b.fy) * k; b.h += turn(b.h, b.park ?? b.dir) * (still ? 1 : 1 - Math.exp(-dt * 1.1)); b.wheel = 0; }
     }
+    // Lights follow the movement on screen: brake when slowing or standing, signal before a corner and at stops.
+    if (dt > 0) { const here = b.at ?? b.track?.m, v = here == null || b.lm == null || Math.abs(here - b.lm) > 60 ? b.speed / 3.6 : Math.max(0, here - b.lm) / dt; b.lm = here; b.vf = (b.vf ?? v) + (v - (b.vf ?? v)) * (1 - Math.exp(-dt * 4)); b.vs = (b.vs ?? v) + (v - (b.vs ?? v)) * (1 - Math.exp(-dt * .7)); b.brake = b.vf < 1 || b.vf < b.vs * .86; }
+    if (slow) b.signal = b.track && R[b.r] && b.line !== 'Off Route' ? Core.signal(R[b.r].dirs[b.track.k], b.at ?? b.track.m, b.vf * 3.6) : b.vf > 1.5 && Math.abs(turn(b.h, b.dir)) > 25 ? (turn(b.h, b.dir) > 0 ? 'right' : 'left') : '';
     b.rx = b.x; b.ry = b.y; const ease = still ? 1 : 1 - Math.exp(-dt * 2.2); b.ox = (b.ox || 0) + ((b.tx || 0) - (b.ox || 0)) * ease; b.oy = (b.oy || 0) + ((b.ty || 0) - (b.oy || 0)) * ease; b.kk = (b.kk || 1) + ((b.tk || 1) - (b.kk || 1)) * ease; b.x += b.ox; b.y += b.oy;
     if (!b.mk) continue;
     b.mk.setLngLat([b.x, b.y]);
     if (slow) { const e = b.trail.at(-1); if (!e || dist(e, [b.x, b.y]) > 18) { b.trail.push([b.x, b.y]); if (b.trail.length > 19) b.trail.shift(); } b.el.style.setProperty('--h', (b.h - brg) + 'deg'); b.el.classList.toggle('still', b.speed < 3); }
   }
-  if (map && slow) { drawn = t; makeRoom(); draw(); stopNames(); flow(t); nextSign(); labels(); }
+  if (map && slow) { drawn = t; makeRoom(); draw(); stopNames(); flow(t); nextSign(); labels(); if (ride && buses.has(sel?.bus)) lights(buses.get(sel.bus)); }
   if (map && wasNear) models();
   if (map && follow && sel?.bus && buses.has(sel.bus) && (ride || !phone() || !target()) && (ride || !map.isMoving())) { const b = buses.get(sel.bus); if (ride) aim(b, dt); else map.jumpTo({ center: [b.x, b.y] }); }
   else if (map && wasNear && slow) map.triggerRepaint();
@@ -344,7 +348,7 @@ function step(t) {
 function models() {
   model.rich = !!ride || map.getZoom() > 17; const c = map.getCenter(), at = ride ? [buses.get(sel.bus)?.x ?? c.lng, buses.get(sel.bus)?.y ?? c.lat] : [c.lng, c.lat], k = ride ? 1 : Math.max(1, 4 * mpp()), out = []; model.cabin = null; model.stops = [];
   for (const b of buses.values()) {
-    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, wheel: b.wheel || 0, k: ride ? 1 : Math.min(k, b.kk || k), id: b.b, brake: b.speed < 5 || b.slowing || b.v < b.v0, blink: (a => !!a && a.gap < 70)(nearStop(b)), r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
+    if ((b.dim && !ride) || dist(at, [b.x, b.y]) > (ride ? 900 : 6000)) continue; const r = routeOf(b.r), thing = { lng: b.x, lat: b.y, h: b.h, wheel: b.wheel || 0, k: ride ? 1 : Math.min(k, b.kk || k), id: b.b, brake: b.brake, signal: b.signal, r: r === OFF ? '' : b.r, line: r === OFF ? '' : b.line, c: r.c };
     if (ride === 'inside' && b.b === sel?.bus) model.cabin = thing; else out.push(thing);
   }
   model.focus = at; model.buses = out; const b = ride && buses.get(sel?.bus); if (model.cabin) { const n = ahead(b)[0]; model.cabin.next = n ? S[n.stop][0].replace(/\s*\([NSEW]B\)$/, '').replace(' @ ', ' / ') : b.line; }
@@ -447,9 +451,10 @@ function setRide(view) {
   }
   if (map) nextSign(); world(); if (ride) hud(); else if (was && phone() && sel?.bus) { slim(true); held = false; track(true); }
 }
+function lights(b) { const l = $('hud-lights'); l.className = `${b.signal || ''}${b.brake ? ' brake' : ''}`; l.setAttribute('aria-label', [b.signal === 'both' ? 'Signals flashing' : b.signal ? `Signalling ${b.signal}` : '', b.brake ? 'Braking' : ''].filter(Boolean).join(', ')); }
 function hud() {
   const b = buses.get(sel?.bus); if (!ride || !b) return; const T = target(), { min } = clock(), r = routeOf(b.r);
-  $('hud-now').innerHTML = `${chip(b.r)}<span><strong>${esc(r === OFF ? 'Not in service' : b.line)}</strong><small>${T ? `${T.far < 30 ? 'Now at' : T.t - min < 1 ? 'Under 1 min to' : Math.floor(T.t - min) + ' min to'} ${esc(S[T.stop][0].replace(/\s*\([NSEW]B\)$/, ''))}` : `Bus ${b.b}`}</small></span><b>${b.speed < 3 ? 'Stopped' : Math.round(b.speed) + ' km/h'}</b>`;
+  $('hud-now').innerHTML = `${chip(b.r)}<span><strong>${esc(r === OFF ? 'Not in service' : b.line)}</strong><small>${T ? `${T.far < 30 ? 'Now at' : T.t - min < 1 ? 'Under 1 min to' : Math.floor(T.t - min) + ' min to'} ${esc(S[T.stop][0].replace(/\s*\([NSEW]B\)$/, ''))}` : `Bus ${b.b}`}</small></span><b>${b.speed < 3 ? 'Stopped' : Math.round(b.speed) + ' km/h'}</b>`; lights(b);
 }
 
 /* ---------- the bus you are waiting for: its way to your stop, on the map and in a slim card ---------- */
@@ -470,7 +475,7 @@ function track(fly) {
     const now = `<div class="c-top"><button data-card="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span><strong>${id ? place(id) : 'Bus ' + sel.bus}</strong><small>${id ? 'Stop ' + id : b && b.speed >= 3 ? b.speed + ' km/h' : 'Stopped right now'}</small></span>${id ? `<button class="keep" data-card="save" aria-pressed="${saved.includes(id)}">${saved.includes(id) ? 'Saved' : 'Save'}</button>` : ''}</div>` +
       (r ? `<div class="c-now">${chip(r.id ?? b.r)}<span><strong>${esc(b ? (b.r === '0' ? 'Not in service' : b.line) : first.line)}</strong><small>${T ? (id ? (T.far < 40 ? 'At the stop' : `${metres(T.far)} away, ${T.stops ? `${T.stops} stop${T.stops > 1 ? 's' : ''} before yours` : 'yours is next'}`) : (a => a?.at ? `Now at ${place(a.stop)}` : a ? `Arriving at ${place(a.stop)}` : `${pair?.bus === b.b ? 'To' : 'Next'}: ${place(T.stop)}`)(nearStop(b))) : first ? 'From the timetable' : 'No stops ahead'}</small></span><span class="eta">${T ? wait(T.t, min) + `<small>${hhmm(T.t)}</small>` : first ? wait(first.t, min) + `<small>${hhmm(first.t)}</small>` : ''}</span></div>` : '<p class="note">No more buses listed here today.</p>') +
       (T ? `<div class="c-way" style="${css(r)}" role="img" aria-label="${T.stops} stops before this one"><i class="c-bus"></i>${'<i></i>'.repeat(n)}<i class="c-end"></i></div>` : '') +
-      `<div class="c-more">${T ? `<small class="${c}">${st}</small>` : ''}${others.map(a => `<button data-track="${a.bus}" aria-label="Follow route ${esc(a.r)} instead">${chip(a.r)}${a.t - min < 1 ? 'Now' : Math.floor(a.t - min) + ' min'}</button>`).join('')}${b && !id && map ? '<button data-card="ride">Ride along</button>' : ''}<button data-card="all">${id ? 'All times' : 'All stops'}</button></div>`;
+      `<div class="c-more">${T ? `<small class="${c}">${st}</small>` : ''}${others.map(a => `<button data-track="${a.bus}" aria-label="Follow route ${esc(a.r)} instead">${chip(a.r)}${a.t - min < 1 ? 'Now' : Math.floor(a.t - min) + ' min'}</button>`).join('')}${b && !id && map ? '<button data-card="ride">Ride along</button>' : ''}<button data-card="play">Play</button><button data-card="all">${id ? 'All times' : 'All stops'}</button></div>`;
     if (now !== track.was) {                         // redraw only on a change, keeping the scroll and the focused button
       const C = $('card'), x = C.querySelector('.c-more')?.scrollLeft || 0, f = C.contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0]; C.innerHTML = track.was = now; C.querySelector('.c-more').scrollLeft = x; if (f) C.querySelector(`[data-${f[0]}="${f[1]}"]`)?.focus();
     }
@@ -484,7 +489,7 @@ function track(fly) {
 $('card').addEventListener('click', e => {
   const t = e.target.closest('[data-card],[data-track]'); if (!t) return; const k = t.dataset.card;
   if (t.dataset.track) { pair = { bus: +t.dataset.track, stop: sel.stop }; held = false; track(true); }
-  else if (k === 'back') back(); else if (k === 'save') { save(sel.stop); say(saved.includes(sel.stop) ? 'Stop saved' : 'Stop removed'); track(); } else if (k === 'ride') setRide('behind'); else { slim(false); sheet(72); }
+  else if (k === 'back') back(); else if (k === 'save') { save(sel.stop); say(saved.includes(sel.stop) ? 'Stop saved' : 'Stop removed'); track(); } else if (k === 'ride') setRide('behind'); else if (k === 'play') play(); else { slim(false); sheet(72); }
 });
 setInterval(() => { hud(); world(); if (around && !document.hidden && mode) survey(); if (document.hidden || ride) return; track(phone() && slimmed() && !held && performance.now() - framed > 6000); }, 1000);
 if (map) {                                           // drag to look around during a ride, double-tap to look ahead again
@@ -592,7 +597,7 @@ const views = {
     return `<h2>City</h2>${link('cities', `${esc(city.name)}, ${esc(city.province)}`, 'Change city')}` +
       `<h2>Go to</h2>${$('me').hidden ? '' : action('near', 'Stops near me')}${link('stops', 'Saved stops', saved.length ? `${saved.length} saved` : 'None yet')}${link('buses', 'All buses in service')}` +
       (map ? `<h2>Map</h2>${toggle('tilt', '3D view', 'Turn off for a flat map', !isFlat())}${$('sat').hidden ? '' : toggle('sat', 'Satellite pictures', 'Aerial photos, taken months or years ago', satellite)}${$('traffic').hidden ? '' : toggle('traffic', 'Traffic', 'Red and orange streets are slow', traffic)}${toggle('towers', 'Stop towers', 'Height shows how busy each stop is', towers)}${action('fit', 'Show the whole city')}` : '') +
-      `<h2>App</h2>${$('install').hidden ? '' : action('install', 'Install app', 'Opens from your home screen or taskbar')}${action('share', 'Share', 'Sends a link to what you are viewing')}${link('help', 'How to use the map')}<a class="item" href="https://github.com/rahul-bavaliya/regina-live-buses/issues/new" target="_blank" rel="noopener"><span><strong>Report a problem</strong><small>Opens GitHub, needs an account there</small></span></a>${link('privacy', 'Privacy')}${link('about', 'About')}`;
+      `<h2>Waiting for a bus?</h2>${action('play', 'Play Pick-up Run', 'Drive a bus and collect riders until yours arrives')}<h2>App</h2>${$('install').hidden ? '' : action('install', 'Install app', 'Opens from your home screen or taskbar')}${action('share', 'Share', 'Sends a link to what you are viewing')}${link('help', 'How to use the map')}<a class="item" href="https://github.com/rahul-bavaliya/regina-live-buses/issues/new" target="_blank" rel="noopener"><span><strong>Report a problem</strong><small>Opens GitHub, needs an account there</small></span></a>${link('privacy', 'Privacy')}${link('about', 'About')}`;
   },
   cities() {
     return cities.map(c => `<a class="item" href="?city=${encodeURIComponent(c.id)}"${c.id === city.id ? ' aria-current="true"' : ''}><span><strong>${esc(c.name)}, ${esc(c.province)}</strong><small>${esc(c.agency)}, live buses</small></span>${c.id === city.id ? '<b class="ok">Selected</b>' : '<i></i>'}</a>`).join('') + '<p class="note">More Canadian cities are planned.</p>';
@@ -643,7 +648,7 @@ async function render(keep) {
   else if (sel?.stop) {
     const id = sel.stop, s = S[id], list = await arrivals(id); if (me !== token) return; const { min } = clock();
     html = `<div class="top stop"><div><h2>${esc(s[0])}</h2><p>${s[3].length} route${s[3].length > 1 ? 's' : ''}</p></div><button class="keep" data-save="${id}" aria-pressed="${saved.includes(id)}">${saved.includes(id) ? 'Saved' : 'Save'}</button></div>` +
-      notice() + groups(id, list).map(g => groupHTML(g, min)).join('') + action('stores', 'Stores near this stop', 'Groceries, food, pharmacies, gas and more');
+      notice() + groups(id, list).map(g => groupHTML(g, min)).join('') + action('play', 'Play while you wait', 'Drive a bus until yours arrives') + action('stores', 'Stores near this stop', 'Groceries, food, pharmacies, gas and more');
   } else if (sel?.bus && buses.has(sel.bus)) {
     const b = buses.get(sel.bus), r = routeOf(b.r), [st, c] = status(b), { min } = clock(), next = ahead(b);
     html = `<div class="top" style="${css(r)}"><span class="num">${esc(b.r === '0' ? '–' : b.r)}</span><div><h2>${esc(b.r === '0' ? 'Not in service' : b.line)}</h2><p>Bus ${b.b}</p></div></div>
@@ -729,6 +734,15 @@ async function share() {
   if (navigator.share) { try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
 }
+// A small driving game for the wait. It knows the real bus and stops the player when it is close.
+async function play() {
+  const T = target(), wantStop = T?.stop, wantBus = T?.b.b, r = T ? R[T.b.r] : R[sel?.route] || Object.values(R)[Math.floor(Math.random() * Object.keys(R).length)], d = T ? T.d : Object.values(r.dirs)[0], i = T ? d.stops.indexOf(T.stop) : 0;
+  let game; try { game = await import('./game.js'); } catch { return say('The game did not load. Check your connection.'); }
+  if (ride) setRide(false); playing = true;
+  game.start($('game'), { route: r.id, colour: r.c, still, stops: [...d.stops.slice(Math.max(0, i)), ...d.stops].map(s => tidy(S[s][0])), city: city.name, link: SITE,
+    due() { const l = wantStop && leg(buses.get(wantBus), wantStop); return l ? { min: Math.max(0, l.t - clock().min), route: l.b.r, stop: tidy(S[wantStop][0]) } : null; },
+    done() { playing = false; last = performance.now(); if (wantBus && phone()) { held = false; track(true); } } });
+}
 const SITE = 'https://regina-live-buses.vercel.app/';
 function layerButtons() {
   for (const [name, on] of [['sat', satellite], ['traffic', traffic], ['around', around]]) document.querySelectorAll(`[data-layer=${name}]`).forEach(b => { b.setAttribute('aria-pressed', on); b.hidden = $(name).hidden; });
@@ -743,7 +757,7 @@ const setTraffic = () => {
 document.addEventListener('click', e => { const l = e.target.closest('[data-layer]')?.dataset.layer; if (l) l === 'sat' ? setSat() : l === 'around' ? setAround() : setTraffic(); });
 $('hud').addEventListener('click', e => { const v = e.target.closest('[data-ride]')?.dataset.ride; if (v) { setRide(v === 'leave' ? false : v); render(true); } });
 addEventListener('keydown', e => { if (ride && (e.key === '+' || e.key === '=')) nearer(.8); if (ride && e.key === '-') nearer(1.25); if (e.key === 'Escape' && ride) { setRide(false); render(true); } });
-const acts = { hereabouts: () => { const c = map?.getCenter(); if (c) { spot = { p: [c.lng, c.lat], name: 'the middle of the map' }; spotted = ''; survey(true); } }, stores: () => { const c = centre(); around = true; layerButtons(); spot = c; go({ tab: 'around' }); }, sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(40); fit(); }, install: () => $('install').click(), share };
+const acts = { play, hereabouts: () => { const c = map?.getCenter(); if (c) { spot = { p: [c.lng, c.lat], name: 'the middle of the map' }; spotted = ''; survey(true); } }, stores: () => { const c = centre(); around = true; layerButtons(); spot = c; go({ tab: 'around' }); }, sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(40); fit(); }, install: () => $('install').click(), share };
 $('body').addEventListener('click', e => {
   const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-view],[data-act],[data-near],[data-kind]'); if (!t) return; const d = t.dataset;
   if (d.kind) { kind = d.kind; light(); return render(true); } if (d.near) { const s = shown()[+d.near]; if (s.type !== 'stop' && map) { if (phone()) sheet(40); zoomTo(s.p, 16.5); } return pick(s); }
