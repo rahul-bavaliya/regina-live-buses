@@ -62,3 +62,8 @@ test('signals the way the bus is about to turn, and at stops', () => {
   const e = { ...line([[-104.62, 50.45], [-104.61, 50.45], [-104.61, 50.44]]), stops: [], at: [] }; assert.equal(C.signal(e, e.cum[1] - 30, 40), 'right');
   assert.equal(C.signal(d, 260, 20), 'right'); assert.equal(C.signal(d, 260, 50), ''); assert.equal(C.signal(d, 300, 0), 'both'); assert.equal(C.signal(d, 312, 12), 'left');
 });
+test('stops stand on the kerb, clear of every street a bus uses', () => {
+  const east = line([[-104.62, 50.45], [-104.60, 50.45]]), north = line([[-104.61, 50.44], [-104.61, 50.46]]), S = { a: ['A', 50.45, -104.615], b: ['B', 50.45, -104.6101] };
+  const at = (d, id) => C.project(d, [S[id][2], S[id][1]]).m, dirs = [{ ...east, stops: ['a', 'b'], at: [at(east, 'a'), at(east, 'b')] }, { ...north, stops: [], at: [] }], K = C.kerbs(dirs, S);
+  for (const id of ['a', 'b']) for (const d of [east, north]) assert.ok(C.project(d, [K[id][0], K[id][1]]).off > 8.4, id); assert.ok(K.a[1] < 50.45, 'right-hand side of an eastbound bus');
+});

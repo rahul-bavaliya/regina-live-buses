@@ -103,6 +103,28 @@
     for (let i = 0; i < d.stops.length; i++) { const gap = d.at[i] - m; if (gap < -28 || gap < 0 && speed >= 10) continue; if (gap > reach) return null; return { stop: d.stops[i], at: gap < 28 && speed < 10, gap: Math.max(0, gap) }; }
     return null;
   }
+  // How far along its path each stop sits. A stop this path does not pass is left at the one before, so it cannot throw off the rest.
+  function seat(d, stops) { let from = 0; return d.stops.map(id => { const p = project(d, [stops[id][2], stops[id][1]], null, from, from + 4000); if (p.off < 80) from = p.m; return from; }); }
+  // Puts every stop on the kerb to the right of its bus, at least `clear` metres from the middle of any street that buses use.
+  // Returns { id: [lng, lat, heading, side] }; side is the end of the stop with more room for a shelter.
+  function kerbs(dirs, stops, clear = 8.6) {
+    const ref = dirs[0]?.path[0] || [0, 0], kx = 111320 * Math.cos(ref[1] * RAD), ky = 111200, grid = new Map(), cell = 40, out = {}, key = (x, y) => Math.floor(x / cell) + '/' + Math.floor(y / cell);
+    for (const d of dirs) for (let i = 1; i < d.path.length; i++) {
+      const s = [d.path[i - 1][0] * kx, d.path[i - 1][1] * ky, d.path[i][0] * kx, d.path[i][1] * ky], n = Math.ceil(Math.hypot(s[2] - s[0], s[3] - s[1]) / 20) || 1, seen = new Set();
+      for (let q = 0; q <= n; q++) { const c = key(s[0] + (s[2] - s[0]) * q / n, s[1] + (s[3] - s[1]) * q / n); if (!seen.has(c)) { seen.add(c); if (!grid.has(c)) grid.set(c, []); grid.get(c).push(s); } }
+    }
+    const near = (x, y) => { let best = [1e9, 0, 0]; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const s of grid.get(key(x + a * cell, y + b * cell)) || []) { const vx = s[2] - s[0], vy = s[3] - s[1], q = Math.max(0, Math.min(1, ((x - s[0]) * vx + (y - s[1]) * vy) / (vx * vx + vy * vy || 1))), px = s[0] + vx * q, py = s[1] + vy * q, m = Math.hypot(x - px, y - py); if (m < best[0]) best = [m, px, py, Math.atan2(vx, vy)]; } return best; };
+    const settle = (id, p, h) => {
+      const r = h * RAD, rx = Math.cos(r), ry = -Math.sin(r), X = p[0] * kx, Y = p[1] * ky, off = Math.max(clear + .2, Math.min(15, (stops[id][2] * kx - X) * rx + (stops[id][1] * ky - Y) * ry)); let x = X + rx * off, y = Y + ry * off, best = [x, y, near(x, y)[0]];
+      for (let q = 0; q < 40 && best[2] < clear; q++) { const [m, px, py] = near(x, y), push = clear - m + .15; if (m < .05) { x += rx * push; y += ry * push; } else { x += (x - px) / m * push; y += (y - py) / m * push; } const now = near(x, y)[0]; if (now > best[2]) best = [x, y, now]; }
+      const room = s => Math.min(...[3, 7, 11].map(q => near(best[0] + rx * 1.6 + Math.sin(r) * q * s, best[1] + ry * 1.6 + Math.cos(r) * q * s)[0]));
+      out[id] = [best[0] / kx, best[1] / ky, h, room(1) > room(-1) + .5 ? 1 : -1];
+    };
+    for (const d of dirs) d.stops.forEach((id, i) => { const a = along(d, d.at[i]); if (!out[id] && dist(a.p, [stops[id][2], stops[id][1]]) <= 80) settle(id, a.p, a.h); });
+    // A stop off its own route's line still keeps clear of the nearest street; without one, it stays where it is.
+    for (const id in stops) if (!out[id]) { const x = stops[id][2] * kx, y = stops[id][1] * ky, [m, px, py, a] = near(x, y); if (m > 30) out[id] = [x / kx, y / ky, 0, -1]; else settle(id, [px / kx, py / ky], a / RAD + ((x - px) * Math.cos(a) - (y - py) * Math.sin(a) < 0 ? 180 : 0)); }
+    return out;
+  }
   // Which signal a bus should show: 'left', 'right', 'both' (doors open at a stop) or ''. v is its speed in km/h.
   function signal(d, m, v) {
     for (let q = 2; q <= 42; q += 4) { const t = turn(along(d, m + q - 12).h, along(d, m + q + 10).h); if (Math.abs(t) > 48) return t > 0 ? 'right' : 'left'; }                     // a real corner, not a road that curves
@@ -156,5 +178,5 @@
     while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
     return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
   }
-  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge, approach, signal, telling, pace };
+  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints, queue, nudge, approach, signal, seat, kerbs, telling, pace };
 });
