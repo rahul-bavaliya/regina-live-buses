@@ -37,3 +37,7 @@ test('every city has complete, consistent data', () => {
     for (const s of Object.values(n.stops)) assert.ok(s[1] > c.bounds[0][1] && s[1] < c.bounds[1][1] && s[2] > c.bounds[0][0] && s[2] < c.bounds[1][0], s[0]);
   }
 });
+test('reads shops out of a map tile', () => {
+  const got = C.tilePoints(Buffer.from('Gi4KBXdhdGVyEhESAgAAGAMiCQkAABISAAASDxoFY2xhc3MiBgoEbGFrZSiAIHgCGm0KA3BvaRIREgYAAAEBAgIYASIFCYAggBASDRIEAAMBBBgBIgMJJ2QaBG5hbWUaBWNsYXNzGgRyYW5rIgoKCENhZsOpIMOJIgYKBGNhZmUiAyCsAiILCglOZXh0IGRvb3IiBgoEc2hvcCiAIHgC', 'base64'), 'poi', 14, 3431, 5525); assert.equal(got.length, 1);
+  assert.equal(got[0].name, 'Café É'); assert.equal(got[0].rank, 300); assert.ok(Math.abs(got[0].lng - (3431.5 / 16384 * 360 - 180)) < 1e-9); assert.ok(got[0].lat > 50.4 && got[0].lat < 50.6);
+});

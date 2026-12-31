@@ -80,6 +80,25 @@
     return out;
   }
 
+  // Reads the named points in one layer of a vector map tile: [{ lng, lat, name, class, … }].
+  function tilePoints(buf, layer, z, tx, ty) {
+    const B = new Uint8Array(buf), out = [], text = (a, b) => new TextDecoder().decode(B.subarray(a, b));
+    const num = c => { let v = 0, m = 1, b; do { b = B[c.i++]; v += (b & 127) * m; m *= 128; } while (b & 128); return v; };
+    const walk = (a, b, on) => { const c = { i: a }; while (c.i < b) { const t = num(c), f = Math.floor(t / 8), k = t % 8; if (k === 2) { const n = num(c), s = c.i; c.i += n; on(f, s, c.i); } else if (k === 0) on(f, num(c)); else c.i += k === 5 ? 4 : 8; } };
+    walk(0, B.length, (f, a, b) => {
+      if (f !== 3) return; let name = '', size = 4096; const keys = [], vals = [], feats = [];
+      walk(a, b, (g, x, y) => { if (g === 1) name = text(x, y); else if (g === 2) feats.push([x, y]); else if (g === 3) keys.push(text(x, y)); else if (g === 4) { let v = null; walk(x, y, (h, p, q) => { v = h === 1 ? text(p, q) : p; }); vals.push(v); } else if (g === 5) size = x; });
+      if (name !== layer) return;
+      for (const [x, y] of feats) {
+        const p = {}; let kind = 0, at = null;
+        walk(x, y, (g, s, e) => { if (g === 2) { const c = { i: s }; while (c.i < e) p[keys[num(c)]] = vals[num(c)]; } else if (g === 3) kind = s; else if (g === 4) { const c = { i: s }, zz = n => n % 2 ? -(n + 1) / 2 : n / 2; num(c); at = [zz(num(c)), zz(num(c))]; } });
+        if (kind !== 1 || !at || at[0] < 0 || at[1] < 0 || at[0] >= size || at[1] >= size) continue;          // the tile's margin repeats its neighbours
+        const n = 2 ** z; out.push({ ...p, lng: (tx + at[0] / size) / n * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + at[1] / size) / n))) / RAD });
+      }
+    });
+    return out;
+  }
+
   // Keeps a colour's hue but lifts it until it shows on a dark map.
   function lift(hex) {
     let [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -89,5 +108,5 @@
     while (lum() < .27 && l < .9) { l += .02; const f = n => { const k = (n + h / 30) % 12; return l - Math.min(s, .85) * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; r = f(0); g = f(8); b = f(4); }
     return '#' + [r, g, b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
   }
-  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift };
+  return { dist, bearing, turn, encode, decode, measure, project, along, glide, clock, serviceOn, hhmm, readTimes, merge, ahead, lift, tilePoints };
 });

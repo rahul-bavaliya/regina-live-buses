@@ -54,7 +54,7 @@ const w = (...s) => ['interpolate', ['exponential', 1.6], ['zoom'], ...s];
 let map, model;
 try {
   map = new maplibregl.Map({
-    container: 'map', canvasContextAttributes: { antialias: true }, ...HOME, minZoom: 9.5, maxZoom: 18, maxPitch: 78, attributionControl: false, maxBounds: city.bounds,
+    container: 'map', canvasContextAttributes: { antialias: true }, ...HOME, minZoom: 9.5, maxZoom: 20, maxPitch: 78, attributionControl: false, maxBounds: city.bounds,
     style: {
       version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: { streets: src(lines(streets.minor)), mains: src(lines(streets.major)), routes: src(fc(Object.values(R).flatMap(r => Object.entries(r.dirs).map(([k, d]) => ({ type: 'Feature', properties: { r: r.id, k: r.id + '-' + k, c: r.c }, geometry: { type: 'LineString', coordinates: d.path } }))))), stops: src(fc(Object.entries(S).map(([id, s]) => ({ type: 'Feature', properties: { id, rs: '|' + s[3].join('|') + '|' }, geometry: { type: 'Point', coordinates: [s[2], s[1]] } })))), trails: src(fc([])), leg: src(fc([])), towers: src(fc([])), pick: src(fc([])) },
@@ -142,7 +142,63 @@ async function richBase() {
   add({ id: 'r2', type: 'line', 'source-layer': 'transportation', filter: cls('tertiary', 'secondary', 'primary', 'trunk', 'motorway'), layout: { 'line-cap': 'round' }, paint: { 'line-color': '#5a508c', 'line-width': w(10, .8, 13, 2.4, 16, 14, 18, 56, 20, 252, 22, 1008) } }, 'routes');
   add({ id: 'names', type: 'symbol', 'source-layer': 'transportation_name', minzoom: 13, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#d9d2f5', 'text-halo-color': '#1b1733', 'text-halo-width': 1.5 } });
   add({ id: 'buildings', type: 'fill-extrusion', 'source-layer': 'building', minzoom: 13, filter: ['!=', ['get', 'hide_3d'], true], paint: { 'fill-extrusion-color': '#564c86', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': .82 } }, 'bodies');
-  base = true; showBase();
+  base = true; showBase(); if (around) light();
+}
+
+/* ---------- stops and stores close by ---------- */
+const KINDS = {
+  stop: ['Bus stops', '#f4f1ff', 'M6 4h12a2 2 0 0 1 2 2v11H4V6a2 2 0 0 1 2-2zM4 11h16M7 17v3M17 17v3'], food: ['Groceries', '#6fd08c', 'M3 4h3l2 11h10l2-8H7M9 19.500h.1M17 19.500h.1'], eat: ['Food and coffee', '#ffb45c', 'M5 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 9h2a2.500 2.500 0 0 1 0 5h-2M8 5V3M12 5V3'],
+  drug: ['Pharmacies', '#ff8f9c', 'M12 5v14M5 12h14'], fuel: ['Gas stations', '#8fc3ff', 'M5 20V5h9v15M3.500 20h12M7.500 8.500h4M14 11h2.500v6a1.500 1.500 0 0 0 3 0V9l-3-3'], shop: ['Stores', '#d9a8ff', 'M5 8h14l-1 12H6zM9 8V7a3 3 0 0 1 6 0v1']
+};
+const SORT = { grocery: 'food', supermarket: 'food', convenience: 'food', greengrocer: 'food', butcher: 'food', bakery: 'eat', cafe: 'eat', fast_food: 'eat', restaurant: 'eat', bar: 'eat', pub: 'eat', beer: 'eat', ice_cream: 'eat', food_court: 'eat', pharmacy: 'drug', chemist: 'drug', fuel: 'fuel', shop: 'shop', clothing_store: 'shop', alcohol_shop: 'shop', music: 'shop', car: 'shop', laundry: 'shop' };
+const LABEL = { fuel: 'gas station', clothes: 'clothing store', convenience: 'convenience store', chemist: 'drugstore', alcohol: 'liquor store', car: 'car dealer', hairdresser: 'hair salon', doityourself: 'hardware store', mobile_phone: 'phone store', shoes: 'shoe store', books: 'bookstore', gift: 'gift shop', furniture: 'furniture store', electronics: 'electronics store', sports: 'sports store', pet: 'pet store', beauty: 'beauty salon', optician: 'optician' };
+const REACH = 600, tidy = s => s.replace(/\s*\([NSEW]B\)$/, ''), tiles = {}; let around = false, kind = 'all', spot = null, spotted = '', close = { stops: [], stores: [], state: '' }, tileURL = '', card = null;
+// Where "nearby" is measured from: the bus or stop you picked, else you, else the middle of the map.
+function centre() {
+  const b = buses.get(sel?.bus); if (sel?.stop) return { p: [S[sel.stop][2], S[sel.stop][1]], name: tidy(S[sel.stop][0]), stop: sel.stop }; if (b) return { p: [b.x, b.y], name: `bus ${b.b}` };
+  if (tab === 'around' && spot) return spot; if (here0) return { p: here0, name: 'you' }; const c = map?.getCenter(); return { p: c ? [c.lng, c.lat] : city.home.center, name: 'the middle of the map' };
+}
+let here0 = null;
+async function storesNear([x, y]) {
+  tileURL ||= (await getJSON('https://tiles.openfreemap.org/planet')).tiles[0]; const n = 2 ** 14, col = v => Math.floor((v + 180) / 360 * n), row = v => Math.floor((1 - Math.asinh(Math.tan(v * Math.PI / 180)) / Math.PI) / 2 * n), dx = REACH / KX, dy = REACH / KY, jobs = [];
+  for (let i = col(x - dx); i <= col(x + dx); i++) for (let j = row(y + dy); j <= row(y - dy); j++) jobs.push(tiles[i + '/' + j] ||= fetch(tileURL.replace('{z}', 14).replace('{x}', i).replace('{y}', j)).then(r => { if (!r.ok) throw new Error('tile ' + r.status); return r.arrayBuffer(); }).then(b => Core.tilePoints(b, 'poi', 14, i, j)).catch(e => { delete tiles[i + '/' + j]; throw e; }));
+  const seen = new Set(); return (await Promise.all(jobs)).flat().map(s => ({ name: s['name:latin'] || s.name, type: SORT[s.subclass] || SORT[s.class], what: LABEL[s.subclass] || String(s.subclass || s.class || '').replace(/_/g, ' '), p: [s.lng, s.lat], m: dist([x, y], [s.lng, s.lat]) }))
+    .filter(s => { const k = s.name + '|' + Math.round(s.m / 25); return s.name && s.type && s.m <= REACH && !seen.has(k) && seen.add(k); }).sort((a, b) => a.m - b.m);
+}
+async function survey(force) {                       // look around the current centre and redraw
+  if (!around) return; const c = centre(), key = c.p.map(v => v.toFixed(5)).join(); if (!force && spot && dist(spot.p, c.p) < (ride ? 120 : 60) && spot.name === c.name) return; spot = c; spotted = key;
+  close.stops = Object.keys(S).map(id => ({ id, type: 'stop', name: tidy(S[id][0]), p: [S[id][2], S[id][1]], m: dist(c.p, [S[id][2], S[id][1]]) })).filter(s => s.m <= REACH && s.id !== c.stop).sort((a, b) => a.m - b.m).slice(0, 14);
+  if (!close.stores.length) close.state = 'wait'; light(); if (tab === 'around' && !sel) render(true);
+  try { if (PREVIEW) throw 0; const got = await storesNear(c.p); if (spotted !== key) return; close.stores = got; close.state = got.length ? '' : 'none'; } catch { if (spotted !== key) return; close.stores = []; close.state = 'fail'; }
+  light(); if (tab === 'around' && !sel) render(true);
+}
+const shown = () => [...close.stops, ...close.stores].filter(s => kind === 'all' || s.type === kind).sort((a, b) => a.m - b.m);
+function light() {                                   // the coloured markers on the map
+  if (!map) return; const ids = ['near-ring', 'near-icon', 'near-name'];
+  if (!around) { ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', 'none')); card?.remove(); return; }
+  if (!map.getSource('near')) {
+    for (const [k, [, colour, d]] of Object.entries(KINDS)) { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 60; g.beginPath(); g.arc(30, 30, 27, 0, 7); g.fillStyle = colour; g.fill(); g.lineWidth = 5; g.strokeStyle = '#1b1733'; g.stroke(); g.translate(13.2, 13.2); g.scale(1.4, 1.4); g.lineWidth = 2.3; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(d)); map.addImage('near-' + k, g.getImageData(0, 0, 60, 60), { pixelRatio: 2 }); }
+    map.addSource('near', { type: 'geojson', data: fc([]) }); map.addSource('ring', { type: 'geojson', data: fc([]) });
+    map.addLayer({ id: 'near-ring', type: 'line', source: 'ring', paint: { 'line-color': '#f4f1ff', 'line-opacity': .5, 'line-width': 2, 'line-dasharray': [2, 3] } });
+    map.addLayer({ id: 'near-icon', type: 'symbol', source: 'near', layout: { 'icon-image': ['concat', 'near-', ['get', 'type']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 13, .55, 15.5, .9, 18, 1.15], 'icon-allow-overlap': ['step', ['zoom'], false, 15.5, true], 'symbol-sort-key': ['get', 'm'] } });
+    if (!PREVIEW) map.addLayer({ id: 'near-name', type: 'symbol', source: 'near', minzoom: 15, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-offset': [0, 1.35], 'text-anchor': 'top', 'text-max-width': 9, 'symbol-sort-key': ['get', 'm'] }, paint: { 'text-color': '#f4f1ff', 'text-halo-color': '#1b1733', 'text-halo-width': 1.8 } });
+  }
+  ids.forEach(id => { if (map.getLayer(id)) { map.moveLayer(id, 'bodies'); map.setLayoutProperty(id, 'visibility', id === 'near-ring' && ride ? 'none' : 'visible'); } });
+  map.getSource('near').setData(fc(shown().map((s, i) => ({ type: 'Feature', properties: { i, type: s.type, name: s.name, m: s.m }, geometry: { type: 'Point', coordinates: s.p } }))));
+  const ring = []; for (let i = 0; i <= 64; i++) { const a = i / 32 * Math.PI; ring.push([spot.p[0] + Math.cos(a) * REACH / KX, spot.p[1] + Math.sin(a) * REACH / KY]); } map.getSource('ring').setData(fc([{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }]));
+}
+const walk = m => `${metres(m)}, about ${Math.max(1, Math.round(m * 1.3 / 80))} min walk`;
+function setAround(on = !around) {
+  around = on; spot = null; close = { stops: [], stores: [], state: '' }; layerButtons();
+  if (!on) { light(); if (tab === 'around' && !sel) go({ tab: 'home' }); return; }
+  survey(true); if (!sel && !ride) go({ tab: 'around' }); else if (!ride) zoomTo(spot.p, 15.4);
+}
+function zoomTo(p, zoom) { held = true; follow = false; map?.easeTo({ center: p, zoom, padding: pad(), duration: still ? 0 : 900 }); }
+function pick(s) {                                   // a store's name, distance and closest bus stop
+  if (s.type === 'stop') return go({ sel: { stop: s.id } }); if (!map) return;
+  const id = Object.keys(S).sort((a, b) => dist(s.p, [S[a][2], S[a][1]]) - dist(s.p, [S[b][2], S[b][1]]))[0], from = spot?.name === 'the middle of the map' ? '' : `<p>${walk(s.m)} from ${esc(spot.name)}</p>`;
+  card?.remove(); card = new maplibregl.Popup({ offset: 18, maxWidth: '270px', closeButton: true }).setLngLat(s.p).setHTML(`<strong>${esc(s.name)}</strong><p>${esc(s.what[0].toUpperCase() + s.what.slice(1))}</p>${from}<button class="act" data-near-stop="${id}">Closest stop: ${esc(tidy(S[id][0]))}</button>`).addTo(map);
+  document.body.classList.add('pop'); card.on('close', () => document.body.classList.remove('pop')); card.getElement().querySelector('[data-near-stop]').onclick = () => { card.remove(); go({ sel: { stop: id } }); };
 }
 
 /* ---------- buses ---------- */
@@ -249,13 +305,18 @@ function models() {
 const mpp = () => 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** map.getZoom();
 
 /* ---------- riding along: three cameras tied to one bus ---------- */
-let look = 0, cam = null, camBus = null;
+let look = 0, cam = null, camBus = null, reach = 1;            // reach: 1 is the normal distance, less is closer
+function nearer(f) {
+  if (!ride) { held = true; return f < 1 ? map?.zoomIn() : map?.zoomOut(); }
+  reach = Math.max(ride === 'inside' ? .35 : .55, Math.min(ride === 'inside' ? 1.5 : 4, reach * f)); lens();
+}
+function lens() { map?.setVerticalFieldOfView(ride === 'inside' ? 48 * reach : 48); }
 const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'touchPitch', 'doubleClickZoom', 'keyboard'];
 function aim(b, dt = 0) {
   if (camBus !== b.b || cam == null) { cam = b.h; camBus = b.b; } cam += turn(cam, b.h) * (still ? 1 : 1 - Math.exp(-dt * (ride === 'inside' ? 4 : 1.5)));   // the camera swings round a little after the bus
   const move = (p, deg, m) => { const a = deg * Math.PI / 180; return [p[0] + Math.sin(a) * m / KX, p[1] + Math.cos(a) * m / KY]; }, at = [b.x, b.y]; let eye, way, up, far;
   if (ride === 'inside') { way = cam + look; eye = move(move(at, b.h, 1.35), b.h + 90, .12); up = 2.05; far = 30; }
-  else { const front = ride === 'front', away = front ? (phone() ? 21 : 15) : 24, mid = front ? 1.5 : 2.4; way = cam + look + (front ? 197 : 0); up = front ? 2.9 : 9; eye = move(at, way + 180, away); far = away * up / (up - mid); }
+  else { const front = ride === 'front', away = front ? (phone() ? 21 : 15) : 24, mid = front ? 1.5 : 2.4; way = cam + look + (front ? 197 : 0); up = mid + (front ? 1.4 : 6.6) * reach ** .9; eye = move(at, way + 180, away * reach); far = away * reach * up / (up - mid); }
   map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(...eye), up, new maplibregl.LngLat(...move(eye, way, far)), 0));
 }
 // On a ride the map swaps its night colours for real ones: asphalt, dry grass and the sky as it is at this hour.
@@ -277,13 +338,13 @@ function world() {
 }
 function setRide(view) {
   if (view) pin?.remove(), pin = null;
-  const was = ride; ride = view || false; look = 0; if (!was) cam = null; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
+  const was = ride; ride = view || false; look = 0; reach = 1; lens(); if (!was) cam = null; follow = !!sel?.bus; document.body.classList.toggle('riding', !!ride); $('hud').hidden = !ride;
   document.querySelectorAll('#hud [data-ride]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ride === ride));
   if (map && !was !== !ride) {
     HANDLERS.forEach(h => map[h][ride ? 'disable' : 'enable']()); map.stop();
-    if (ride) { map.setMaxZoom(23); map.setMaxPitch(89); }
-    else { const b = buses.get(sel?.bus); map.jumpTo({ zoom: 15.5, pitch: isFlat() ? 0 : 68, ...(b ? { center: [b.x, b.y] } : {}) }); map.setMaxPitch(78); map.setMaxZoom(18); model.cabin = null; model.stops = []; }
-    map.setLayoutProperty('stops', 'visibility', ride ? 'none' : 'visible'); showTowers(); map.setPadding(pad());
+    if (ride) { map.setMaxZoom(24); map.setMaxPitch(89); }
+    else { const b = buses.get(sel?.bus); map.jumpTo({ zoom: 15.5, pitch: isFlat() ? 0 : 68, ...(b ? { center: [b.x, b.y] } : {}) }); map.setMaxPitch(78); map.setMaxZoom(20); model.cabin = null; model.stops = []; }
+    map.setLayoutProperty('stops', 'visibility', ride ? 'none' : 'visible'); if (around) light(); showTowers(); map.setPadding(pad());
   }
   world(); if (ride) hud(); else if (was && phone() && sel?.bus) { slim(true); held = false; track(true); }
 }
@@ -326,12 +387,14 @@ $('card').addEventListener('click', e => {
   if (t.dataset.track) { pair = { bus: +t.dataset.track, stop: sel.stop }; held = false; track(true); }
   else if (k === 'back') back(); else if (k === 'save') { save(sel.stop); say(saved.includes(sel.stop) ? 'Stop saved' : 'Stop removed'); track(); } else if (k === 'ride') setRide('behind'); else { slim(false); sheet(72); }
 });
-setInterval(() => { hud(); world(); if (document.hidden || ride) return; track(phone() && slimmed() && !held && performance.now() - framed > 6000); }, 1000);
+setInterval(() => { hud(); world(); if (around && !document.hidden && (ride || sel)) survey(); if (document.hidden || ride) return; track(phone() && slimmed() && !held && performance.now() - framed > 6000); }, 1000);
 if (map) {                                           // drag to look around during a ride, double-tap to look ahead again
-  const el = map.getCanvasContainer(); let x = null;
-  el.addEventListener('pointerdown', e => { if (ride) { x = e.clientX; el.setPointerCapture?.(e.pointerId); } });
-  el.addEventListener('pointermove', e => { if (ride && x != null) { look = turn(0, look + (ride === 'inside' ? -1 : 1) * (e.clientX - x) * .28); x = e.clientX; } });
-  for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, () => x = null); el.addEventListener('dblclick', () => look = 0);
+  const el = map.getCanvasContainer(), touch = new Map(); let x = null, gap = 0; const span = () => { const [a, b] = [...touch.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  el.addEventListener('wheel', e => { if (ride) { e.preventDefault(); nearer(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) / 320)); } else held = true; }, { passive: false });
+  el.addEventListener('touchstart', e => { if (e.touches.length > 1) held = true; }, { passive: true });
+  el.addEventListener('pointerdown', e => { if (ride) { touch.set(e.pointerId, [e.clientX, e.clientY]); if (touch.size === 2) gap = span(); x = e.clientX; el.setPointerCapture?.(e.pointerId); } });
+  el.addEventListener('pointermove', e => { if (ride && touch.has(e.pointerId)) touch.set(e.pointerId, [e.clientX, e.clientY]); if (ride && touch.size === 2) { const n = span(); if (gap && n) nearer(gap / n); gap = n; return; } if (ride && x != null) { look = turn(0, look + (ride === 'inside' ? -1 : 1) * (e.clientX - x) * .28); x = e.clientX; } });
+  for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, e => { touch.delete(e.pointerId); x = null; }); el.addEventListener('dblclick', () => { look = 0; reach = 1; lens(); });
 }
 function draw() {
   const z = map.getZoom(), px = 78271.5 * Math.cos(city.home.center[1] * Math.PI / 180) / 2 ** z, near = z > 13; if (near !== wasNear) { wasNear = near; $('map').classList.toggle('near', near);  }
@@ -389,14 +452,21 @@ const save = id => { saved = saved.includes(id) ? saved.filter(s => s !== id) : 
 const chip = id => `<span class="chip" style="${css(routeOf(id))}">${esc(id === '0' ? '–' : id)}</span>`;
 const stopRow = (id, extra = '') => `<button class="row" data-stop="${id}"><span class="pole"></span><span><strong>${esc(S[id][0])}</strong><small>Stop ${id}, route${S[id][3].length > 1 ? 's' : ''} ${S[id][3].join(', ')}</small></span><span class="eta"><small>${extra}</small></span></button>`;
 const busRow = b => { const [t, c] = status(b); return `<button class="row" data-bus="${b.b}">${chip(b.r)}<span><strong>${esc(b.r === '0' ? 'Not in service' : b.line)}</strong><small>Bus ${b.b}</small></span><span class="eta"><small class="${c}">${t}</small></span></button>`; };
-const VIEWS = { home: `${city.name} live buses`, routes: 'Routes', stops: 'Stops', buses: 'Buses', menu: 'Menu', cities: 'Choose a city', help: 'How to use the map', about: 'About', privacy: 'Privacy' };
-const TABOF = { cities: 'menu', help: 'menu', about: 'menu', privacy: 'menu' };
+const VIEWS = { home: `${city.name} live buses`, routes: 'Routes', stops: 'Stops', buses: 'Buses', menu: 'Menu', around: 'Nearby', cities: 'Choose a city', help: 'How to use the map', about: 'About', privacy: 'Privacy' };
+const TABOF = { around: 'stops', cities: 'menu', help: 'menu', about: 'menu', privacy: 'menu' };
 let tab = 'home', nearby = null;
 const link = (view, title, sub = '') => `<button class="item" data-view="${view}"><span><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span><i></i></button>`;
 const action = (id, title, sub = '') => `<button class="item" data-act="${id}"><span><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
 const toggle = (id, title, sub, on) => `<button class="item" role="switch" aria-checked="${on}" data-act="${id}"><span><strong>${title}</strong><small>${sub}</small></span><u></u></button>`;
 const isFlat = () => $('tilt').textContent === 'Tilt';
 const views = {
+  around() {
+    if (!around) { around = true; layerButtons(); survey(true); } const has = new Set([...close.stops, ...close.stores].map(s => s.type)), list = shown();
+    return `<p class="note">Within ${REACH} m of ${esc(spot?.name || 'here')}</p><div class="kinds">${[['all', 'All'], ...Object.entries(KINDS).map(([k, v]) => [k, v[0]])].filter(([k]) => k === 'all' || has.has(k)).map(([k, t]) => `<button data-kind="${k}" aria-pressed="${kind === k}">${k === 'all' ? '' : `<i style="background:${KINDS[k][1]}"></i>`}${t}</button>`).join('')}</div>` +
+      (close.state === 'wait' ? '<p class="note">Looking for stores…</p>' : close.state === 'fail' ? `<p class="note">${PREVIEW ? `Stores can’t load in this preview. <a href="${SITE}#around" target="_blank" rel="noopener">Open the live site</a> to see them.` : 'Stores did not load. Check your connection and try again.'}</p>` : close.state === 'none' ? '<p class="note">No stores are mapped this close, only bus stops.</p>' : '') +
+      list.slice(0, 60).map((s, i) => `<button class="row" data-near="${i}"><span class="badge" style="background:${KINDS[s.type][1]}"><svg viewBox="0 0 24 24"><path d="${KINDS[s.type][2]}"/></svg></span><span><strong>${esc(s.type === 'stop' ? S[s.id][0] : s.name)}</strong><small>${s.type === 'stop' ? `Route${S[s.id][3].length > 1 ? 's' : ''} ${S[s.id][3].join(', ')}` : esc(s.what[0].toUpperCase() + s.what.slice(1))}</small></span><span class="eta"><small>${metres(s.m)}</small></span></button>`).join('') +
+      '<div class="acts"><button class="act" data-act="hereabouts">Search around the map centre</button></div><p class="note">Stores come from OpenStreetMap and may be missing or out of date. Distances are in a straight line.</p>';
+  },
   home() {
     const { all, n } = pulse(), out = new Set(all.map(b => b.r)), late = all.filter(b => status(b)[1] === 'late').sort((a, b) => b.offset - a.offset), { min } = clock();
     return notice() + `<div class="keys">${Object.values(R).map(r => `<button class="key${out.has(r.id) || !all.length ? '' : ' none'}" style="${css(r)}" data-route="${esc(r.id)}" aria-label="Route ${esc(r.id)}, ${esc(r.name)}" title="${esc(r.name)}">${esc(r.id)}</button>`).join('')}</div>` +
@@ -414,7 +484,7 @@ const views = {
   },
   stops() {
     const busy = Object.keys(calls).sort((a, b) => calls[b] - calls[a]).slice(0, 12);
-    return ($('me').hidden ? '' : '<div class="acts"><button class="act" data-act="near">Find stops near me</button></div>') +
+    return ($('me').hidden ? '' : '<div class="acts"><button class="act" data-act="near">Find stops near me</button></div>') + link('around', 'Stops and stores nearby', 'Groceries, food, pharmacies, gas and more') +
       (nearby ? `<h2>Near you</h2>${nearby.map(([id, m]) => stopRow(id, m < 1000 ? m + ' m' : (m / 1000).toFixed(1) + ' km')).join('')}` : '') +
       `<h2>Saved stops</h2>${saved.length ? saved.map(x => stopRow(x)).join('') : '<p class="note">Open a stop and choose “Save” to keep it here and on the home screen.</p>'}` +
       `<h2>Busiest today</h2>${busy.map(x => stopRow(x, calls[x] + ' buses')).join('')}`;
@@ -429,10 +499,10 @@ const views = {
     return cities.map(c => `<a class="item" href="?city=${encodeURIComponent(c.id)}"${c.id === city.id ? ' aria-current="true"' : ''}><span><strong>${esc(c.name)}, ${esc(c.province)}</strong><small>${esc(c.agency)}, live buses</small></span>${c.id === city.id ? '<b class="ok">Selected</b>' : '<i></i>'}</a>`).join('') + '<p class="note">More Canadian cities are planned.</p>';
   },
   help() {
-    return '<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service. Drag to move, pinch or scroll to zoom, and use two fingers or the right mouse button to turn the view.</p><h2>At a stop</h2><p>Tap a stop to see every route that calls there, the next times, and how many stops away each bus is. Choose “Save” to keep it on the home screen.</p><h2>On a bus</h2><p>Tap a bus for its next stops. “Ride inside” puts you in the bus, “Front” looks at it from the road ahead, and “Behind” follows it. Drag to look around.</p><h2>Satellite and traffic</h2><p>The Satellite button switches to aerial photos in any view, also while you ride. They are not live. When live traffic is available, the Traffic button colours the streets by speed.</p><h2>How times work</h2><p>Times at a stop are live predictions when available, then the timetable. A bus’s next-stop times are estimates. Get to the stop a few minutes early.</p>';
+    return '<h2>Reading the map</h2><p>Each numbered label is a bus on that route, and its point shows which way it is heading. A bus with a dash is not in service. Drag to move, pinch or scroll to zoom, and use two fingers or the right mouse button to turn the view.</p><h2>At a stop</h2><p>Tap a stop to see every route that calls there, the next times, and how many stops away each bus is. Choose “Save” to keep it on the home screen.</p><h2>On a bus</h2><p>Tap a bus for its next stops. “Ride inside” puts you in the bus, “Front” looks at it from the road ahead, and “Behind” follows it. Drag to look around.</p><h2>Satellite and traffic</h2><p>The Satellite button switches to aerial photos in any view, also while you ride. They are not live. When live traffic is available, the Traffic button colours the streets by speed.</p><h2>Zoom and nearby</h2><p>Use + and −, pinch, or scroll to zoom. This works on a ride too. “Nearby” marks the bus stops and stores around the stop, bus or place you are looking at.</p><h2>How times work</h2><p>Times at a stop are live predictions when available, then the timetable. A bus’s next-stop times are estimates. Get to the stop a few minutes early.</p>';
   },
   privacy() {
-    return `<h2>What stays on your device</h2><p>Your location is used only in this app to find stops near you, and is never sent to us. Saved stops are kept in this browser. There are no accounts, ads or trackers.</p><h2>What is sent</h2><p>The app asks its own server for bus positions, and for times at the stop you open. Map drawings come from OpenFreeMap, and satellite pictures from Esri when you turn them on. Like any website, these services see your internet address when you connect.</p>`;
+    return `<h2>What stays on your device</h2><p>Your location is used only in this app to find stops near you, and is never sent to us. Saved stops are kept in this browser. There are no accounts, ads or trackers.</p><h2>What is sent</h2><p>The app asks its own server for bus positions, and for times at the stop you open. Map drawings and store names come from OpenFreeMap, which can tell roughly which area you are viewing, and satellite pictures from Esri when you turn them on. Like any website, these services see your internet address when you connect.</p>`;
   },
   about() {
     return `<p>${esc(city.name)} live buses is an independent map. It is not run by ${esc(city.agency)} or the City of ${esc(city.name)}.</p><p>Bus positions and predictions come from <a href="${esc(city.feed.link)}" target="_blank" rel="noopener">${esc(city.feed.name)}</a>. The timetable here runs to ${new Date(net.to + 'T12:00Z').toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.</p><p>${esc(city.licence)}</p><p>Streets and buildings © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, drawn with MapLibre and <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>.</p>`;
@@ -468,13 +538,13 @@ function groupHTML({ id, next, out }, min) {
 }
 let token = 0;
 async function render(keep) {
-  const B = $('body'), y = B.scrollTop, q = $('q').value.trim().toLowerCase(), me = ++token; let html = '';
+  document.body.dataset.view = sel ? 'one' : tab; const B = $('body'), y = B.scrollTop, q = $('q').value.trim().toLowerCase(), me = ++token; let html = '';
   $('clear').hidden = !q; header(); document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === (TABOF[tab] || tab) && !sel && !q ? 'page' : 'false'));
   if (q) html = search(q);
   else if (sel?.stop) {
     const id = sel.stop, s = S[id], list = await arrivals(id); if (me !== token) return; const { min } = clock();
     html = `<div class="top stop"><div><h2>${esc(s[0])}</h2><p>${s[3].length} route${s[3].length > 1 ? 's' : ''}</p></div><button class="keep" data-save="${id}" aria-pressed="${saved.includes(id)}">${saved.includes(id) ? 'Saved' : 'Save'}</button></div>` +
-      notice() + groups(id, list).map(g => groupHTML(g, min)).join('');
+      notice() + groups(id, list).map(g => groupHTML(g, min)).join('') + action('stores', 'Stores near this stop', 'Groceries, food, pharmacies, gas and more');
   } else if (sel?.bus && buses.has(sel.bus)) {
     const b = buses.get(sel.bus), r = routeOf(b.r), [st, c] = status(b), { min } = clock(), next = ahead(b);
     html = `<div class="top" style="${css(r)}"><span class="num">${esc(b.r === '0' ? '–' : b.r)}</span><div><h2>${esc(b.r === '0' ? 'Not in service' : b.line)}</h2><p>Bus ${b.b}</p></div></div>
@@ -490,7 +560,7 @@ async function render(keep) {
     if (sel) { sel = null; follow = false; if (ride) setRide(false); header(); }                                       // the bus went out of service
     html = views[tab]();
   }
-  const f = document.activeElement?.closest?.('#body [data-stop],#body [data-bus],#body [data-route],#body [data-save],#body [data-ride],#body [data-act]'), key = f && Object.entries(f.dataset)[0];
+  const f = document.activeElement?.closest?.('#body [data-near],#body [data-kind],#body [data-stop],#body [data-bus],#body [data-route],#body [data-save],#body [data-ride],#body [data-act]'), key = f && Object.entries(f.dataset)[0];
   B.innerHTML = html; B.scrollTop = keep ? y : 0;
   if (keep && key) B.querySelector(`[data-${key[0]}="${key[1]}"]`)?.focus({ preventScroll: true });
 }
@@ -512,10 +582,10 @@ function go(to, fly = true) {
   const a = sel, z = to.sel; pair = z?.bus && a?.stop && leg(buses.get(z.bus), a.stop) ? { bus: z.bus, stop: a.stop } : z?.stop && a?.bus && leg(buses.get(a.bus), z.stop) ? { bus: a.bus, stop: z.stop } : null;   // remembers which bus you are waiting for
   const was = here(); if (to.tab) tab = to.tab; open(to.sel || null, fly && !!to.sel); if (here() === was) return;
   try { history.pushState({ depth: ++depth }, '', '#' + here()); } catch {}
-  if (!to.sel && fly && /-\d/.test(was)) fit();
+  if (!to.sel && fly && to.tab !== 'around' && /-\d/.test(was)) fit();
 }
 function back() { if (depth > 0) history.back(); else go({ tab: 'home' }); }
-addEventListener('popstate', e => { const to = read(location.hash); depth = e.state?.depth ?? 0; if (to.tab) tab = to.tab; const was = sel; open(to.sel || null, !!to.sel); if (was && !to.sel) fit(); });
+addEventListener('popstate', e => { const to = read(location.hash); depth = e.state?.depth ?? 0; if (to.tab) tab = to.tab; const was = sel; open(to.sel || null, !!to.sel); if (was && !to.sel && tab !== 'around') fit(); });
 function open(next, fly = true) {
   if (next?.stop && !S[next.stop] || next?.route && !R[next.route]) next = null;
   sel = next; follow = !!next?.bus; $('q').value = ''; if (ride) setRide(false);
@@ -545,6 +615,7 @@ function open(next, fly = true) {
     }
   }
   if (map) map.setPaintProperty('route-on', 'line-opacity', sel?.stop || sel?.bus ? .45 : 1);
+  card?.remove(); if (tab === 'around' && !sel) { around = true; layerButtons(); survey(true); if (fly !== null) zoomTo(spot.p, 15.2); if (phone()) sheet(46); } else if (around) survey();
   repaint(); track(fly && phone()); render(); if (sel?.stop || tab !== 'home') $('body').scrollTop = 0;
 }
 const showTowers = () => map?.setLayoutProperty('towers', 'visibility', towers && !ride && !sel?.bus && !sel?.stop ? 'visible' : 'none');
@@ -560,19 +631,20 @@ async function share() {
 }
 const SITE = 'https://regina-live-buses.vercel.app/';
 function layerButtons() {
-  for (const [name, on] of [['sat', satellite], ['traffic', traffic]]) document.querySelectorAll(`[data-layer=${name}]`).forEach(b => { b.setAttribute('aria-pressed', on); b.hidden = $(name).hidden; });
+  for (const [name, on] of [['sat', satellite], ['traffic', traffic], ['around', around]]) document.querySelectorAll(`[data-layer=${name}]`).forEach(b => { b.setAttribute('aria-pressed', on); b.hidden = $(name).hidden; });
 }
 const setSat = (on = !satellite) => {
   if (PREVIEW) { $('replay').innerHTML = `Satellite can’t load in this preview. <a href="${SITE}" target="_blank" rel="noopener">Open the live site</a> to use it.`; $('replay').hidden = false; return; }
   satellite = on; showBase(); world(); layerButtons(); try { localStorage.setItem('satellite', on ? '1' : ''); } catch {} if (tab === 'menu' && !sel) render(true);
 };
 const setTraffic = () => { traffic = !traffic; showTraffic(); layerButtons(); if (tab === 'menu' && !sel) render(true); };
-document.addEventListener('click', e => { const l = e.target.closest('[data-layer]')?.dataset.layer; if (l) l === 'sat' ? setSat() : setTraffic(); });
+document.addEventListener('click', e => { const l = e.target.closest('[data-layer]')?.dataset.layer; if (l) l === 'sat' ? setSat() : l === 'around' ? setAround() : setTraffic(); });
 $('hud').addEventListener('click', e => { const v = e.target.closest('[data-ride]')?.dataset.ride; if (v) { setRide(v === 'leave' ? false : v); render(true); } });
-addEventListener('keydown', e => { if (e.key === 'Escape' && ride) { setRide(false); render(true); } });
-const acts = { sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(40); fit(); }, install: () => $('install').click(), share };
+addEventListener('keydown', e => { if (ride && (e.key === '+' || e.key === '=')) nearer(.8); if (ride && e.key === '-') nearer(1.25); if (e.key === 'Escape' && ride) { setRide(false); render(true); } });
+const acts = { hereabouts: () => { const c = map?.getCenter(); if (c) { spot = { p: [c.lng, c.lat], name: 'the middle of the map' }; spotted = ''; survey(true); } }, stores: () => { const c = centre(); around = true; layerButtons(); spot = c; go({ tab: 'around' }); }, sat: () => setSat(), traffic: setTraffic, near: () => $('me').click(), tilt: () => { $('tilt').click(); render(true); }, towers: setTowers, fit: () => { if (phone()) sheet(40); fit(); }, install: () => $('install').click(), share };
 $('body').addEventListener('click', e => {
-  const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-view],[data-act]'); if (!t) return; const d = t.dataset;
+  const t = e.target.closest('[data-stop],[data-bus],[data-route],[data-save],[data-ride],[data-view],[data-act],[data-near],[data-kind]'); if (!t) return; const d = t.dataset;
+  if (d.kind) { kind = d.kind; light(); return render(true); } if (d.near) { const s = shown()[+d.near]; if (s.type !== 'stop' && map) { if (phone()) sheet(40); zoomTo(s.p, 16.5); } return pick(s); }
   if (d.view) go({ tab: d.view }); else if (d.act) acts[d.act](); else if (d.save) { save(d.save); say(saved.includes(d.save) ? 'Stop saved' : 'Stop removed'); render(true); }
   else if (d.ride) { setRide(d.ride); render(true); }
   else go({ sel: d.stop ? { stop: d.stop } : d.bus ? { bus: +d.bus } : { route: d.route } });
@@ -586,16 +658,17 @@ addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !
 
 const fit = () => map?.easeTo({ ...HOME, zoom: phone() ? city.home.phoneZoom : HOME.zoom, pitch: $('tilt').textContent === 'Tilt' ? 0 : HOME.pitch, bearing: $('tilt').textContent === 'Tilt' ? 0 : HOME.bearing, padding: pad(), duration: still ? 0 : 900 });
 $('fit').onclick = () => { if (phone() && target()) { held = false; return track(true); } follow = false; fit(); };
-$('in').onclick = () => map?.zoomIn(); $('out').onclick = () => map?.zoomOut();
+$('in').onclick = () => nearer(.75); $('out').onclick = () => nearer(1.34); $('hud-zoom').onclick = e => { const f = +e.target.closest('[data-zoom]')?.dataset.zoom; if (f) nearer(f); };
 $('tilt').onclick = () => { const flat = $('tilt').textContent === 'Flat'; $('tilt').textContent = flat ? 'Tilt' : 'Flat'; map?.easeTo({ pitch: flat ? 0 : HOME.pitch, bearing: flat ? 0 : -14, duration: still ? 0 : 700 }); };
 $('me').onclick = () => navigator.geolocation.getCurrentPosition(p => {
-  const at = [p.coords.longitude, p.coords.latitude]; nearby = Object.keys(S).map(id => [id, Math.round(dist(at, [S[id][2], S[id][1]]))]).sort((a, b) => a[1] - b[1]).slice(0, 5);
-  if (nearby[0][1] > 30000) { nearby = null; return say(`You are not near ${city.name}`); }
+  const at = here0 = [p.coords.longitude, p.coords.latitude]; nearby = Object.keys(S).map(id => [id, Math.round(dist(at, [S[id][2], S[id][1]]))]).sort((a, b) => a[1] - b[1]).slice(0, 5);
+  if (nearby[0][1] > 30000) { nearby = here0 = null; return say(`You are not near ${city.name}`); }
   go({ tab: 'stops' }, false); render(); if (!map) return; const e = document.createElement('div'); e.className = 'me'; window.meMark?.remove(); window.meMark = new maplibregl.Marker({ element: e }).setLngLat(at).addTo(map); map.easeTo({ center: at, zoom: 15 });
 }, e => say(e.code === 1 ? 'Location is blocked. Allow it in your browser’s site settings.' : 'Your location could not be found. Try searching for a street.'), { timeout: 10000, maximumAge: 60000 });
 if (map) {
   let told = 0; map.on('error', e => { if (!told++) console.info('Some map pictures did not load; the app will keep trying.', e.error?.message || ''); });   // one note, not one per tile
-  map.on('click', e => { const f = map.queryRenderedFeatures([[e.point.x - 9, e.point.y - 9], [e.point.x + 9, e.point.y + 9]], { layers: towers && map.getZoom() < 14 ? ['stops', 'towers'] : ['stops'] })[0]; if (f) go({ sel: { stop: f.properties.id } }); });
+  map.on('click', e => { if (around) { const n = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['near-icon', 'near-name'].filter(id => map.getLayer(id)) })[0]; if (n) return pick(shown()[n.properties.i]); }
+    const f = map.queryRenderedFeatures([[e.point.x - 9, e.point.y - 9], [e.point.x + 9, e.point.y + 9]], { layers: towers && map.getZoom() < 14 ? ['stops', 'towers'] : ['stops'] })[0]; if (f) go({ sel: { stop: f.properties.id } }); });
   map.on('mouseenter', 'stops', () => map.getCanvas().style.cursor = 'pointer'); map.on('mouseleave', 'stops', () => map.getCanvas().style.cursor = '');
   map.on('dragstart', () => { held = true; if (follow && !ride) { follow = false; render(true); } });
   addEventListener('resize', () => map.setPadding(pad()));
